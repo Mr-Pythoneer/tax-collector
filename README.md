@@ -202,6 +202,16 @@ Other programs on this Mac can hand Tax Collector a task by dropping a small JSO
 - An imported task follows every normal rule: you can edit or delete it until 24 hours before it's due, and it needs proof like any other.
 - A file that can't be used is moved to `inbox/rejected/`, named with the reason, and the reason goes in the event log. At most 20 files are read per check.
 
+## Links for other apps
+
+Other apps on this Mac, like a calendar that shows your assignments, can open one task with a link:
+
+- `taxcollector://task/<id>` opens its details window.
+- `taxcollector://task/<id>/proof` opens **Submit Proof** for it (in the lock window while the Mac is locked). A task that's already proven opens its details instead.
+- `taxcollector://task/<id>/extend` opens **Ask for More Time**, which says so when more time can't be asked for.
+
+`<id>` is the task's `id` in `tasks.json`, in either case. A link for a task Tax Collector doesn't have, or any other link, just opens the main window. Posting the distributed notification `io.github.mrpythoneer.taxcollector.show` with the link as its object does the same; with no object it only opens the main window, as it always has. Links need 0.9.1 or newer.
+
 ## Data
 
 Everything lives in `~/Library/Application Support/TaxCollector/`:

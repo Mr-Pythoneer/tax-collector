@@ -1652,6 +1652,10 @@ let checks: [(String, () -> Void)] = [
     ("Inbox.sameInboxIDGivesTheSameTaskID", { InboxChecks().sameInboxIDGivesTheSameTaskID() }),
     ("Inbox.scanSettlesFiles", { try! InboxChecks().scanSettlesFiles() }),
     ("Inbox.scanIsCapped", { try! InboxChecks().scanIsCapped() }),
+    ("DeepLink.opensEachForm", { DeepLinkChecks().opensEachForm() }),
+    ("DeepLink.uuidInAnyCase", { DeepLinkChecks().uuidInAnyCase() }),
+    ("DeepLink.refusesOtherLinks", { DeepLinkChecks().refusesOtherLinks() }),
+    ("DeepLink.writtenLinksOpen", { DeepLinkChecks().writtenLinksOpen() }),
 ]
 
 
@@ -1703,6 +1707,51 @@ struct InboxChecks {
         defer { try? FileManager.default.removeItem(at: dir) }
         for i in 0..<(Inbox.maxFilesPerScan + 5) { try json(id: "cc:\(i)").write(to: dir.appendingPathComponent("\(i).json")) }
         expect(Inbox.scan(dir: dir, now: now).count == Inbox.maxFilesPerScan)
+    }
+}
+
+struct DeepLinkChecks {
+    private let id = UUID(uuidString: "4D1C8B0E-7F4A-4C11-9E2B-1A2B3C4D5E6F")!
+    private let lower = "4d1c8b0e-7f4a-4c11-9e2b-1a2b3c4d5e6f"
+
+    func opensEachForm() {
+        expect(DeepLink(string: "taxcollector://task/\(lower)") == DeepLink(taskID: id, action: .details))
+        expect(DeepLink(string: "taxcollector://task/\(lower)/proof") == DeepLink(taskID: id, action: .proof))
+        expect(DeepLink(string: "taxcollector://task/\(lower)/extend") == DeepLink(taskID: id, action: .extend))
+        expect(DeepLink(URL(string: "taxcollector://task/\(lower)/proof")!)?.action == .proof)
+    }
+
+    func uuidInAnyCase() {
+        expect(DeepLink(string: "taxcollector://task/\(lower.uppercased())")?.taskID == id)
+        expect(DeepLink(string: "taxcollector://task/\(lower)")?.taskID == id)
+        expect(DeepLink(string: "taxcollector://task/4D1C8B0E-7f4a-4C11-9e2b-1A2B3C4D5E6F/extend")?.taskID == id)
+    }
+
+    func refusesOtherLinks() {
+        let refused = [
+            // Another scheme or place.
+            "https://task/\(lower)", "taxcolector://task/\(lower)", "taxcollector://tasks/\(lower)",
+            "taxcollector://open/\(lower)", "taxcollector:task/\(lower)", "taxcollector:///task/\(lower)",
+            // No UUID, or a bad one.
+            "taxcollector://task", "taxcollector://task/", "taxcollector://task/proof",
+            "taxcollector://task/4d1c8b0e-7f4a-4c11-9e2b-1a2b3c4d5e6", "taxcollector://task/4d1c8b0e7f4a4c119e2b1a2b3c4d5e6f",
+            "taxcollector://task/zd1c8b0e-7f4a-4c11-9e2b-1a2b3c4d5e6f", "taxcollector://task/{\(lower)}",
+            // An unknown action.
+            "taxcollector://task/\(lower)/edit", "taxcollector://task/\(lower)/details", "taxcollector://task/\(lower)/Proof",
+            // Extra parts, a query or a fragment.
+            "taxcollector://task/\(lower)/", "taxcollector://task/\(lower)/proof/", "taxcollector://task/\(lower)/proof/now",
+            "taxcollector://task/\(lower)%2Fproof", "taxcollector://task/\(lower)?from=ledger", "taxcollector://task/\(lower)#proof",
+            "taxcollector://me@task/\(lower)", "taxcollector://task:80/\(lower)", "",
+        ]
+        for text in refused { expect(DeepLink(string: text) == nil) }
+    }
+
+    func writtenLinksOpen() {
+        expect(DeepLink(taskID: id).url.absoluteString == "taxcollector://task/\(lower)")
+        expect(DeepLink(taskID: id, action: .proof).url.absoluteString == "taxcollector://task/\(lower)/proof")
+        for action in [DeepLink.Action.details, .proof, .extend] {
+            expect(DeepLink(DeepLink(taskID: id, action: action).url) == DeepLink(taskID: id, action: action))
+        }
     }
 }
 

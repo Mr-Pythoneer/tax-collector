@@ -25,9 +25,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var isTestCopy = false
     /// The self-test locks and unlocks a scratch copy many times; none of that should reach your screen.
     private var isSelfTest = false
+    /// A `taxcollector://` link that came in before the model was ready, such as the one that launched the app.
+    private var pendingLink: String?
     private(set) var parentLink: ParentLinkClient!
 
+    /// Brings the main window forward. Its object can be a `taxcollector://` link, which then opens that task.
     private static let showNotification = Notification.Name(AppModel.label + ".show")
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Here rather than in didFinishLaunching, so the link that launched the app isn't missed.
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleGetURL(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let env = ProcessInfo.processInfo.environment
@@ -197,8 +207,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         DistributedNotificationCenter.default().addObserver(
             forName: Self.showNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.showMain() }
+        ) { [weak self] note in
+            let link = note.object as? String
+            MainActor.assumeIsolated {
+                if let link { self?.openLink(link) } else { self?.showMain() }
+            }
         }
 
         model.start()
@@ -215,6 +228,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         if CommandLine.arguments.contains("--finish-setup") && model.guardian != nil {
             finishSetup()
+        }
+        if let link = pendingLink {
+            pendingLink = nil
+            openLink(link)
         }
 
         // Testing aids: open one sheet for a screenshot, or run the self-test and quit.
@@ -482,7 +499,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// One copy only. The launchd copy wins over one opened by hand.
+    /// One copy only. The launchd copy wins over one opened by hand. A copy opened by hand to open a link
+    /// passes the link on to the running copy.
     private func enforceSingleInstance() {
         guard let id = Bundle.main.bundleIdentifier else { return }
         let me = ProcessInfo.processInfo.processIdentifier
@@ -493,8 +511,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             others.forEach { $0.forceTerminate() }
         } else {
             DistributedNotificationCenter.default().postNotificationName(
-                Self.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
+                Self.showNotification, object: pendingLink, userInfo: nil, deliverImmediately: true)
             exit(0)
+        }
+    }
+
+    // MARK: Links
+
+    @objc private func handleGetURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
+        guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue else { return }
+        openLink(text)
+    }
+
+    /// Opens a `taxcollector://task/<id>[/proof|/extend]` link (see `DeepLink`). A link Tax Collector can't
+    /// use, or one for a task it doesn't have, just brings the main window forward.
+    private func openLink(_ text: String) {
+        guard model != nil else {
+            pendingLink = text
+            return
+        }
+        guard let link = DeepLink(string: text) else {
+            model.store.log("LINK not one Tax Collector opens: \(text.prefix(120))")
+            return showMain()
+        }
+        guard let task = model.task(link.taskID) else {
+            model.store.log("LINK no task \(link.taskID.uuidString)")
+            return showMain()
+        }
+        model.store.log("LINK \(link.action.rawValue) for \"\(task.title)\"")
+        switch link.action {
+        case .details:
+            openDetails(task.id)
+        case .proof where task.isPending:
+            // While locked, proof goes in the lock window, where the menu's Submit Proof… goes too.
+            if model.lock.isLocked {
+                showLockWindow()
+                router.lockSheet = .proof(task.id)
+            } else {
+                showMain()
+                router.mainSheet = .proof(task.id)
+            }
+        case .proof:
+            // Already proven or excused: the details window says so and offers what's left, like the last check.
+            openDetails(task.id)
+        case .extend:
+            // The sheet itself explains when more time can't be asked for.
+            showMain()
+            router.mainSheet = .extend(task.id)
         }
     }
 
