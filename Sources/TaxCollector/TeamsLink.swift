@@ -27,7 +27,8 @@ final class TeamsLink: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
 
     private var worker: WKWebView?
     /// Teams only runs its apps while it believes it's on screen, so the hidden page lives in a window
-    /// that is on screen but invisible and can't be clicked.
+    /// that is on screen but fully transparent and can't be clicked. macOS still counts a window at 0% opacity as
+    /// visible (the page stays "visible" and keeps running at full speed), and nothing of it shows.
     private var workerWindow: NSWindow?
     private var signInWindow: NSWindow?
     private var signInView: WKWebView?
@@ -328,7 +329,7 @@ final class TeamsLink: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentView = web
             window.isReleasedWhenClosed = false
-            window.alphaValue = 0.01
+            window.alphaValue = 0
             window.ignoresMouseEvents = true
             window.hasShadow = false
             window.canHide = false
