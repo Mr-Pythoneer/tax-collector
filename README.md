@@ -209,6 +209,7 @@ Other apps on this Mac, like a calendar that shows your assignments, can open on
 - `taxcollector://task/<id>` opens its details window.
 - `taxcollector://task/<id>/proof` opens **Submit Proof** for it (in the lock window while the Mac is locked). A task that's already proven opens its details instead.
 - `taxcollector://task/<id>/extend` opens **Ask for More Time**, which says so when more time can't be asked for.
+- `taxcollector://task/<id>/guardian` opens the guardian code prompt. With the right code, Guardian Settings shows that task first. No link excuses or approves anything by itself, so another app can't get past the code.
 
 `<id>` is the task's `id` in `tasks.json`, in either case. A link for a task Tax Collector doesn't have, or any other link, just opens the main window. Posting the distributed notification `io.github.mrpythoneer.taxcollector.show` with the link as its object does the same; with no object it only opens the main window, as it always has. Links need 0.9.1 or newer.
 

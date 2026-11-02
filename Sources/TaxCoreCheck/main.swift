@@ -1718,6 +1718,7 @@ struct DeepLinkChecks {
         expect(DeepLink(string: "taxcollector://task/\(lower)") == DeepLink(taskID: id, action: .details))
         expect(DeepLink(string: "taxcollector://task/\(lower)/proof") == DeepLink(taskID: id, action: .proof))
         expect(DeepLink(string: "taxcollector://task/\(lower)/extend") == DeepLink(taskID: id, action: .extend))
+        expect(DeepLink(string: "taxcollector://task/\(lower)/guardian") == DeepLink(taskID: id, action: .guardian))
         expect(DeepLink(URL(string: "taxcollector://task/\(lower)/proof")!)?.action == .proof)
     }
 
@@ -1744,12 +1745,16 @@ struct DeepLinkChecks {
             "taxcollector://me@task/\(lower)", "taxcollector://task:80/\(lower)", "",
         ]
         for text in refused { expect(DeepLink(string: text) == nil) }
+        // Nothing past the guardian code has a link of its own.
+        for action in ["excuse", "approve", "delete", "unlock", "guardian/excuse"] {
+            expect(DeepLink(string: "taxcollector://task/\(lower)/\(action)") == nil)
+        }
     }
 
     func writtenLinksOpen() {
         expect(DeepLink(taskID: id).url.absoluteString == "taxcollector://task/\(lower)")
         expect(DeepLink(taskID: id, action: .proof).url.absoluteString == "taxcollector://task/\(lower)/proof")
-        for action in [DeepLink.Action.details, .proof, .extend] {
+        for action in [DeepLink.Action.details, .proof, .extend, .guardian] {
             expect(DeepLink(DeepLink(taskID: id, action: action).url) == DeepLink(taskID: id, action: action))
         }
     }

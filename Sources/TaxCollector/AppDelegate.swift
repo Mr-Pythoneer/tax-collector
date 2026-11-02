@@ -450,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case "proof": task.map { .proof($0.id) }
         case "lastcheck": task.map { .lastCheck($0.id) }
         case "extend": task.map { .extend($0.id) }
-        case "guardian": .guardian
+        case "guardian": parts.count > 1 ? task.map { .guardianTask($0.id) } : .guardian
         case "log": .log
         case "auditor": .auditor
         case "blackbaud": .blackbaud
@@ -558,6 +558,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             // The sheet itself explains when more time can't be asked for.
             showMain()
             router.mainSheet = .extend(task.id)
+        case .guardian:
+            // Only the code prompt: everything past it stays behind the code, however the sheet was opened.
+            showGuardian(.guardianTask(task.id))
         }
     }
 
@@ -766,15 +769,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         showMain()
         router.mainSheet = .newTask
     }
-    @objc private func menuGuardian() {
+    @objc private func menuGuardian() { showGuardian(.guardian) }
+
+    private func showGuardian(_ sheet: Sheet) {
         if model.lock.isLocked {
             showLockWindow()
-            router.lockSheet = .guardian
+            router.lockSheet = sheet
         } else {
             showMain()
-            router.mainSheet = .guardian
+            router.mainSheet = sheet
         }
     }
+
     @objc private func menuBlackbaud() {
         showMain()
         router.mainSheet = .blackbaud

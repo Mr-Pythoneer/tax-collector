@@ -5,12 +5,16 @@ import Foundation
 ///     taxcollector://task/<uuid>          its details window
 ///     taxcollector://task/<uuid>/proof    Submit Proof for it
 ///     taxcollector://task/<uuid>/extend   Ask for More Time for it
+///     taxcollector://task/<uuid>/guardian the guardian code prompt, then what the guardian can do with it
+///
+/// A link only ever opens a screen. There's deliberately no link that excuses or approves anything: those stay
+/// behind the guardian code, so another app (or a web page) can't do them.
 ///
 /// The UUID is the task's own `id`, in either case. Anything else (another scheme, a bad UUID, an unknown
 /// action, more path parts, a query) isn't a link Tax Collector opens.
 public struct DeepLink: Equatable, Sendable {
     public enum Action: String, Equatable, Sendable {
-        case details, proof, extend
+        case details, proof, extend, guardian
     }
 
     public static let scheme = "taxcollector"

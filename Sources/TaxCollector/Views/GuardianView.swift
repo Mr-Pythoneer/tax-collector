@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct GuardianView: View {
     @Environment(AppModel.self) private var model
     let dismiss: () -> Void
+    /// Opened for one task (`taxcollector://task/<id>/guardian`): it's shown first, once the code is right.
+    var taskID: UUID?
 
     @State private var code = ""
     @State private var unlocked = false
@@ -14,7 +16,7 @@ struct GuardianView: View {
     var body: some View {
         Group {
             if unlocked {
-                GuardianPanel(dismiss: dismiss)
+                GuardianPanel(dismiss: dismiss, taskID: taskID)
             } else {
                 gate
             }
@@ -69,6 +71,7 @@ struct GuardianView: View {
 private struct GuardianPanel: View {
     @Environment(AppModel.self) private var model
     let dismiss: () -> Void
+    let taskID: UUID?
 
     @State private var penalty = 30
     @State private var newCode = ""
@@ -87,6 +90,9 @@ private struct GuardianPanel: View {
             .padding(20)
             Divider()
             Form {
+                if let task = taskID.flatMap(model.task) {
+                    Section("This Task") { taskRow(task) }
+                }
                 unlockSection
                 tasksSection
                 ParentsSection()
@@ -141,46 +147,51 @@ private struct GuardianPanel: View {
 
     private var tasksSection: some View {
         Section("Tasks") {
-            if model.pendingTasks.isEmpty {
+            let tasks = model.pendingTasks.filter { $0.id != taskID }
+            if tasks.isEmpty {
                 Text("Nothing due.").foregroundStyle(.secondary)
             }
-            ForEach(model.pendingTasks) { task in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top) {
-                        let parts = Agenda.courseAndTitle(task)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(parts.title).font(.body.weight(.medium))
-                            if parts.course != nil { CourseLabel(task) }
-                        }
-                        Spacer()
-                        let (t, c) = task.statusWord(now: model.now, checking: false)
-                        Text(t).font(.caption).foregroundStyle(c)
-                    }
-                    if task.isPending {
-                        HStack {
-                            DatePicker("Due", selection: dueBinding(task), displayedComponents: [.date, .hourAndMinute])
-                                .labelsHidden()
-                            Button("Save Deadline") {
-                                var edited = task
-                                edited.dueDate = editingDue[task.id] ?? task.dueDate
-                                _ = model.saveEdit(edited, guardianApproved: true)
-                                editingDue[task.id] = nil
-                            }
-                            .disabled(editingDue[task.id] == nil)
-                        }
-                    }
-                    HStack {
-                        if task.isPending {
-                            Button("Approve Proof") { model.approveLatestProof(task.id) }
-                        }
-                        Button("Excuse") { model.excuse(task.id) }
-                        Button("Delete", role: .destructive) { _ = model.delete(task.id, guardianApproved: true) }
-                    }
-                    .controlSize(.small)
-                }
-                .padding(.vertical, 2)
+            ForEach(tasks) { task in
+                taskRow(task)
             }
         }
+    }
+
+    private func taskRow(_ task: TaxTask) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top) {
+                let parts = Agenda.courseAndTitle(task)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(parts.title).font(.body.weight(.medium))
+                    if parts.course != nil { CourseLabel(task) }
+                }
+                Spacer()
+                let (t, c) = task.statusWord(now: model.now, checking: false)
+                Text(t).font(.caption).foregroundStyle(c)
+            }
+            if task.isPending {
+                HStack {
+                    DatePicker("Due", selection: dueBinding(task), displayedComponents: [.date, .hourAndMinute])
+                        .labelsHidden()
+                    Button("Save Deadline") {
+                        var edited = task
+                        edited.dueDate = editingDue[task.id] ?? task.dueDate
+                        _ = model.saveEdit(edited, guardianApproved: true)
+                        editingDue[task.id] = nil
+                    }
+                    .disabled(editingDue[task.id] == nil)
+                }
+            }
+            HStack {
+                if task.isPending {
+                    Button("Approve Proof") { model.approveLatestProof(task.id) }
+                }
+                Button("Excuse") { model.excuse(task.id) }
+                Button("Delete", role: .destructive) { _ = model.delete(task.id, guardianApproved: true) }
+            }
+            .controlSize(.small)
+        }
+        .padding(.vertical, 2)
     }
 
     private var rulesSection: some View {
