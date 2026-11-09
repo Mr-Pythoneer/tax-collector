@@ -476,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case "lastcheck": task.map { .lastCheck($0.id) }
         case "extend": task.map { .extend($0.id) }
         case "guardian": parts.count > 1 ? task.map { .guardianTask($0.id) } : .guardian
+        case "guardiancredits": .guardianCredits
         case "log": .log
         case "auditor": .auditor
         case "blackbaud": .blackbaud
