@@ -1,25 +1,26 @@
 import AppKit
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Your wallet, your watchlist and your wishlist.
-struct RewardsView: View {
-    @Environment(AppModel.self) private var model
+public struct RewardsView: View {
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
     let askGuardian: () -> Void
     /// Opens the guardian code, then just the credits controls.
     var giveCredits: () -> Void = {}
 
-    enum Tab: String, CaseIterable, Identifiable {
+    public enum Tab: String, CaseIterable, Identifiable {
         case wallet = "Wallet"
         case watchlist = "Watchlist"
         case wishlist = "Wishlist"
-        var id: String { rawValue }
+        public var id: String { rawValue }
     }
 
     @State private var tab: Tab
 
-    init(dismiss: @escaping () -> Void, askGuardian: @escaping () -> Void, giveCredits: @escaping () -> Void = {},
+    public init(dismiss: @escaping () -> Void, askGuardian: @escaping () -> Void, giveCredits: @escaping () -> Void = {},
          tab: Tab = .wallet) {
         self.dismiss = dismiss
         self.askGuardian = askGuardian
@@ -27,7 +28,7 @@ struct RewardsView: View {
         _tab = State(initialValue: tab)
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Rewards").font(.title2.bold())
@@ -57,7 +58,7 @@ struct RewardsView: View {
 // MARK: Wallet
 
 private struct WalletTab: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let giveCredits: () -> Void
     @State private var minutes = 30
     @State private var message: RewardsMessage?
@@ -104,7 +105,7 @@ private struct WalletTab: View {
                         }
                     } else {
                         Button("Sign In") {
-                            message = model.signIn().map { .error($0) }
+                            Task { message = await model.signIn().map { .error($0) } }
                         }
                         .disabled(model.freeTimeLeft <= 0 || locked)
                     }
@@ -116,10 +117,12 @@ private struct WalletTab: View {
                     }
                     Spacer()
                     Button("Buy Time") {
-                        if let why = model.buyTime(credits: cost) {
-                            message = .error(why)
-                        } else {
-                            message = .info("Added \(Credits.duration(TimeInterval(minutes) * 60)). Sign in when you want to use it.")
+                        Task {
+                            if let why = await model.buyTime(credits: cost) {
+                                message = .error(why)
+                            } else {
+                                message = .info("Added \(Credits.duration(TimeInterval(minutes) * 60)). Sign in when you want to use it.")
+                            }
                         }
                     }
                     .disabled(locked || model.balance + 0.0001 < cost)
@@ -202,7 +205,7 @@ private struct LedgerRow: View {
 // MARK: Watchlist
 
 private struct WatchlistTab: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let askGuardian: () -> Void
 
     @State private var site = ""
@@ -242,7 +245,7 @@ private struct WatchlistTab: View {
                             Text("No other apps are running")
                         }
                         ForEach(apps) { app in
-                            Button(app.name) { message = model.addApp(id: app.id, name: app.name).map { .error($0) } }
+                            Button(app.name) { Task { message = await model.addApp(id: app.id, name: app.name).map { .error($0) } } }
                         }
                         Divider()
                         Button("Choose an App…", action: chooseApp)
@@ -285,7 +288,7 @@ private struct WatchlistTab: View {
                     .controlSize(.small)
                 } else {
                     Button("Remove") {
-                        if case .scheduled = model.removeWatch(item.id) { scheduled = item.id }
+                        Task { if case .scheduled = await model.removeWatch(item.id) { scheduled = item.id } }
                     }
                     .controlSize(.small)
                 }
@@ -311,11 +314,13 @@ private struct WatchlistTab: View {
             message = .error("Type a website in the box first, like youtube.com.")
             return
         }
-        if let why = model.addSite(text) {
-            message = .error(why)
-        } else {
-            message = nil
-            site = ""
+        Task {
+            if let why = await model.addSite(text) {
+                message = .error(why)
+            } else {
+                message = nil
+                site = ""
+            }
         }
     }
 
@@ -335,25 +340,25 @@ private struct WatchlistTab: View {
             let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
                 ?? url.deletingPathExtension().lastPathComponent
-            if let why = model.addApp(id: id, name: name) { message = .error(why) }
+            Task { if let why = await model.addApp(id: id, name: name) { message = .error(why) } }
         }
     }
 }
 
 /// Firefox, Zen and Tor don't tell other apps their address, so watching them needs Accessibility.
 private struct AccessibilityRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
 
     var body: some View {
         // Reading the clock re-checks the permission every second, so the row goes away once it's given.
         let _ = model.now
-        if !Checkpoint.isAccessibilityTrusted {
+        if !model.accessibilityTrusted {
             HStack {
                 Label("Firefox, Zen and Tor need Accessibility to be watched", systemImage: "hand.raised")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Allow…") { Checkpoint.askForAccessibility() }
+                Button("Allow…") { model.askForAccessibility() }
                     .controlSize(.small)
             }
         }
@@ -414,7 +419,7 @@ struct WatchIcon: View {
 // MARK: Wishlist
 
 private struct WishlistTab: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
 
     @State private var name = ""
     @State private var price = ""
@@ -455,7 +460,11 @@ private struct WishlistTab: View {
     }
 
     private func add() {
-        if let why = model.addWish(name: name, realPrice: price, note: note) {
+        Task { await addNow() }
+    }
+
+    private func addNow() async {
+        if let why = await model.addWish(name: name, realPrice: price, note: note) {
             message = .error(why)
         } else {
             message = nil
@@ -525,7 +534,7 @@ private struct WishlistTab: View {
                 Spacer()
                 removeButton(wish)
                 Button("Buy") {
-                    buyMessages[wish.id] = model.buyWish(wish.id)
+                    Task { buyMessages[wish.id] = await model.buyWish(wish.id) }
                 }
                 .controlSize(.small)
                 .disabled(!wish.canBuy || shortBy(wish) != nil || model.lock.isLocked)
@@ -582,7 +591,7 @@ private struct WishlistTab: View {
 
 /// Show a picture of a marked test or rubric; Claude reads it and it earns credits once.
 private struct GradesSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     @State private var message: RewardsMessage?
 
     var body: some View {
@@ -608,10 +617,12 @@ private struct GradesSection: View {
         panel.allowsMultipleSelection = false
         panel.message = "Choose a picture of the marked work"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if let why = model.submitGrade(url) {
-            message = .error(why)
-        } else {
-            message = .info("Claude is reading it.")
+        Task {
+            if let why = await model.submitGrade(url) {
+                message = .error(why)
+            } else {
+                message = .info("Claude is reading it.")
+            }
         }
     }
 

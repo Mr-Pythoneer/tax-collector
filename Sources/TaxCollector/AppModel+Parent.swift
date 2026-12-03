@@ -1,5 +1,7 @@
 import AppKit
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// What a parent can do, from their phone or with the guardian code here. Every change says who made it.
 extension AppModel {
@@ -68,7 +70,9 @@ extension AppModel {
     // MARK: Apps
 
     func blockApp(_ app: AppRef, by: String) {
-        guard !settings.blockedApps.contains(where: { $0.id == app.id }) else { return }
+        // Tax Collector itself, Ledger (its screens) and what the Mac needs are never blocked.
+        guard app.id != selfBundleID, !Allowlist.implicit.contains(app.id),
+              !settings.blockedApps.contains(where: { $0.id == app.id }) else { return }
         settings.blockedApps.append(app)
         store.saveSettings(settings)
         store.log("\(by == Self.guardianName ? "GUARDIAN" : "PARENT \(by)") blocked \(app.name) (\(app.id))")

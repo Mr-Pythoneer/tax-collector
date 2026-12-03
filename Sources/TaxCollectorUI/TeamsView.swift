@@ -1,9 +1,10 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Imports Microsoft Teams Assignments. Turning it on never needs the guardian; turning it off can.
 struct TeamsView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
     let askGuardian: () -> Void
 
@@ -70,7 +71,7 @@ struct TeamsView: View {
                 }
                 Spacer()
                 Button("Turn Off Import") {
-                    blocked = model.stopTeams() == .needsGuardian
+                    Task { blocked = await model.stopTeams() == .needsGuardian }
                 }
             }
             if blocked {

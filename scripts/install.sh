@@ -44,6 +44,10 @@ cat > "$PLIST" <<PLIST
         <string>--launchd</string>
     </array>
 $ENV_BLOCK
+    <key>MachServices</key>
+    <dict>
+        <key>$LABEL.agent</key><true/>
+    </dict>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
     <key>ThrottleInterval</key><integer>2</integer>

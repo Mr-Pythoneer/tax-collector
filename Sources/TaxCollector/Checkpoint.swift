@@ -1,6 +1,8 @@
 import AppKit
 import ApplicationServices
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// What the checkpoint needs to know about browsers and windows.
 enum Checkpoint {

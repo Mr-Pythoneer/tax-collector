@@ -1,5 +1,6 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Which list the main window shows.
 enum MainTab: String, CaseIterable, Identifiable {
@@ -9,20 +10,22 @@ enum MainTab: String, CaseIterable, Identifiable {
 }
 
 /// A plain to-do list beside your assignments: no due dates, no proof, no credits, nothing locks.
-struct TodoListView: View {
-    @Environment(AppModel.self) private var model
+public struct TodoListView: View {
+    @Environment(TCClient.self) private var model
     @State private var newTitle = ""
     /// The item a sub-item is being typed under.
     @State private var addingUnder: UUID?
     @State private var subTitle = ""
     @FocusState private var focus: Field?
 
+    public init() {}
+
     enum Field: Hashable {
         case new
         case sub
     }
 
-    var body: some View {
+    public var body: some View {
         List {
             Section {
                 HStack(spacing: 8) {
@@ -33,7 +36,9 @@ struct TodoListView: View {
                         .textFieldStyle(.plain)
                         .focused($focus, equals: .new)
                         .onSubmit {
-                            if model.addTodo(newTitle) != nil { newTitle = "" }
+                            let title = newTitle
+                            if !Todos.clean(title).isEmpty { newTitle = "" }
+                            Task { await model.addTodo(title) }
                             focus = .new
                         }
                 }
@@ -60,11 +65,13 @@ struct TodoListView: View {
                             .textFieldStyle(.plain)
                             .focused($focus, equals: .sub)
                             .onSubmit {
-                                if model.addTodo(subTitle, under: item.id) != nil {
+                                if Todos.clean(subTitle).isEmpty {
+                                    addingUnder = nil
+                                } else {
+                                    let title = subTitle
                                     subTitle = ""
                                     focus = .sub
-                                } else {
-                                    addingUnder = nil
+                                    Task { await model.addTodo(title, under: item.id) }
                                 }
                             }
                             .onExitCommand { addingUnder = nil }
@@ -114,7 +121,7 @@ struct TodoListView: View {
 }
 
 private struct TodoRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let item: TodoItem
     let isChild: Bool
     let addSub: () -> Void

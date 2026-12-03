@@ -1,9 +1,10 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 import UniformTypeIdentifiers
 
 struct ProofSubmitView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let taskID: UUID
     let dismiss: () -> Void
     var askForTime: (() -> Void)?
@@ -248,7 +249,7 @@ struct ProofSubmitView: View {
 
     private func snap() {
         snapping = true
-        let dir = model.store.dir.appendingPathComponent("snaps", isDirectory: true)
+        let dir = model.snapsFolder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("screenshot-\(Int(Date().timeIntervalSince1970)).png")
         DispatchQueue.global(qos: .userInitiated).async {
@@ -265,7 +266,6 @@ struct ProofSubmitView: View {
     }
 
     private func send() {
-        model.submitProof(taskID: taskID, note: note, files: files)
-        sentID = model.latestProof(taskID)?.id
+        Task { sentID = await model.submitProof(taskID: taskID, note: note, files: files) }
     }
 }

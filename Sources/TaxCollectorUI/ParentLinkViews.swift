@@ -2,11 +2,13 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Guardian Settings: the family's server, the paired phones, and pairing a new one.
 struct ParentsSection: View {
-    @Environment(AppModel.self) private var model
-    @Environment(ParentLinkClient.self) private var link
+    @Environment(TCClient.self) private var model
+    @Environment(TCClient.self) private var client
+    private var link: ParentLinkMirror { client.link }
     @State private var server = ""
     @State private var setupCode = ""
     @State private var working = false
@@ -35,7 +37,7 @@ struct ParentsSection: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Remove") { link.removeDevice(device.id, by: AppModel.guardianName) }
+                        Button("Remove") { link.removeDevice(device.id) }
                             .controlSize(.small)
                     }
                 }
@@ -96,7 +98,8 @@ struct ParentsSection: View {
 
 /// Showing the code, then comparing the 6 digits on both screens before the guardian code approves.
 struct PairingSheet: View {
-    @Environment(ParentLinkClient.self) private var link
+    @Environment(TCClient.self) private var client
+    private var link: ParentLinkMirror { client.link }
     let close: () -> Void
     @State private var guardianCode = ""
     @State private var error = ""
@@ -178,14 +181,15 @@ struct PairingSheet: View {
     }
 
     private func approve() {
-        error = link.approvePairing(guardianCode: guardianCode) ?? ""
+        let code = guardianCode
         guardianCode = ""
+        Task { error = await link.approvePairing(guardianCode: code) ?? "" }
     }
 }
 
 /// Guardian Settings: apps closed whenever they run.
 struct BlockedAppsSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
 
     var body: some View {
         Section {
@@ -197,13 +201,13 @@ struct BlockedAppsSection: View {
                     Text(app.name)
                     Text(app.id).font(.caption.monospaced()).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Unblock") { model.unblockApp(app.id, by: AppModel.guardianName) }.controlSize(.small)
+                    Button("Unblock") { model.unblockApp(app.id) }.controlSize(.small)
                 }
             }
             HStack {
                 Menu("Block a Running App") {
                     ForEach(model.runningApps(), id: \.id) { app in
-                        Button(app.name) { model.blockApp(app, by: AppModel.guardianName) }
+                        Button(app.name) { model.blockApp(app) }
                     }
                 }
                 .fixedSize()
@@ -225,7 +229,7 @@ struct BlockedAppsSection: View {
             guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { continue }
             let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String ?? url.deletingPathExtension().lastPathComponent
-            model.blockApp(AppRef(id: id, name: name), by: AppModel.guardianName)
+            model.blockApp(AppRef(id: id, name: name))
         }
     }
 }

@@ -1,12 +1,15 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Shown while the Mac is locked: what's overdue, how to unlock it, and what got closed.
-struct LockScreenView: View {
-    @Environment(AppModel.self) private var model
+public struct LockScreenView: View {
+    @Environment(TCClient.self) private var model
     @Environment(Router.self) private var router
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         @Bindable var router = router
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -99,7 +102,7 @@ struct LockScreenView: View {
 }
 
 private struct OverdueRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     @Environment(Router.self) private var router
     let task: TaxTask
 
@@ -147,7 +150,7 @@ private struct OverdueRow: View {
 }
 
 private struct PenaltyRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let task: TaxTask
 
     var body: some View {

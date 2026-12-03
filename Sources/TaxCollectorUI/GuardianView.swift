@@ -1,11 +1,14 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 import UniformTypeIdentifiers
 
 /// Everything that makes Tax Collector easier on you lives behind the guardian code.
 struct GuardianView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
+    /// Opened for one task (`taxcollector://task/<id>/guardian`): it's shown first, once the code is right.
+    var taskID: UUID?
     /// Opened from the wallet: once the code is right, only the credits controls.
     var creditsOnly = false
 
@@ -18,11 +21,13 @@ struct GuardianView: View {
             if unlocked && creditsOnly {
                 GuardianCreditsPanel(dismiss: dismiss)
             } else if unlocked {
-                GuardianPanel(dismiss: dismiss)
+                GuardianPanel(dismiss: dismiss, taskID: taskID)
             } else {
                 gate
             }
         }
+        // The guardian's token goes when the panel closes, so the code is needed again next time.
+        .onDisappear { model.endGuardianSession() }
     }
 
     private var gate: some View {
@@ -60,21 +65,25 @@ struct GuardianView: View {
     }
 
     private func check() {
-        switch model.checkGuardian(code) {
-        case .ok:
-            unlocked = true
-        case .wrong:
-            message = "Wrong code."
-        case let .coolingDown(until):
-            message = "Too many wrong codes. Try again at \(Fmt.time.string(from: until))."
-        }
+        let typed = code
         code = ""
+        Task {
+            switch await model.checkGuardian(typed) {
+            case .ok:
+                unlocked = true
+            case .wrong:
+                message = "Wrong code."
+            case let .coolingDown(until):
+                message = "Too many wrong codes. Try again at \(Fmt.time.string(from: until))."
+            }
+        }
     }
 }
 
 private struct GuardianPanel: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
+    let taskID: UUID?
 
     @State private var penalty = 30
     @State private var newCode = ""
@@ -93,6 +102,9 @@ private struct GuardianPanel: View {
             .padding(20)
             Divider()
             Form {
+                if let task = taskID.flatMap(model.task) {
+                    Section("This Task") { taskRow(task) }
+                }
                 unlockSection
                 RewardsGuardianSection()
                 tasksSection
@@ -125,7 +137,7 @@ private struct GuardianPanel: View {
                 HStack {
                     Text("Locked by \(parentLock.by)" + (parentLock.until.map { " until \(Fmt.dateTime.string(from: $0))" } ?? ""))
                     Spacer()
-                    Button("Lift") { model.backToNormal(by: AppModel.guardianName) }
+                    Button("Lift") { model.backToNormal() }
                 }
             }
             if let until = model.lock.overrideUntil {
@@ -148,46 +160,51 @@ private struct GuardianPanel: View {
 
     private var tasksSection: some View {
         Section("Tasks") {
-            if model.pendingTasks.isEmpty {
+            let tasks = model.pendingTasks.filter { $0.id != taskID }
+            if tasks.isEmpty {
                 Text("Nothing due.").foregroundStyle(.secondary)
             }
-            ForEach(model.pendingTasks) { task in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top) {
-                        let parts = Agenda.courseAndTitle(task)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(parts.title).font(.body.weight(.medium))
-                            if parts.course != nil { CourseLabel(task) }
-                        }
-                        Spacer()
-                        let (t, c) = task.statusWord(now: model.now, checking: false)
-                        Text(t).font(.caption).foregroundStyle(c)
-                    }
-                    if task.isPending {
-                        HStack {
-                            DatePicker("Due", selection: dueBinding(task), displayedComponents: [.date, .hourAndMinute])
-                                .labelsHidden()
-                            Button("Save Deadline") {
-                                var edited = task
-                                edited.dueDate = editingDue[task.id] ?? task.dueDate
-                                _ = model.saveEdit(edited, guardianApproved: true)
-                                editingDue[task.id] = nil
-                            }
-                            .disabled(editingDue[task.id] == nil)
-                        }
-                    }
-                    HStack {
-                        if task.isPending {
-                            Button("Approve Proof") { model.approveLatestProof(task.id) }
-                        }
-                        Button("Excuse") { model.excuse(task.id) }
-                        Button("Delete", role: .destructive) { _ = model.delete(task.id, guardianApproved: true) }
-                    }
-                    .controlSize(.small)
-                }
-                .padding(.vertical, 2)
+            ForEach(tasks) { task in
+                taskRow(task)
             }
         }
+    }
+
+    private func taskRow(_ task: TaxTask) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top) {
+                let parts = Agenda.courseAndTitle(task)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(parts.title).font(.body.weight(.medium))
+                    if parts.course != nil { CourseLabel(task) }
+                }
+                Spacer()
+                let (t, c) = task.statusWord(now: model.now, checking: false)
+                Text(t).font(.caption).foregroundStyle(c)
+            }
+            if task.isPending {
+                HStack {
+                    DatePicker("Due", selection: dueBinding(task), displayedComponents: [.date, .hourAndMinute])
+                        .labelsHidden()
+                    Button("Save Deadline") {
+                        var edited = task
+                        edited.dueDate = editingDue[task.id] ?? task.dueDate
+                        Task { _ = await model.saveEdit(edited, guardianApproved: true) }
+                        editingDue[task.id] = nil
+                    }
+                    .disabled(editingDue[task.id] == nil)
+                }
+            }
+            HStack {
+                if task.isPending {
+                    Button("Approve Proof") { model.approveLatestProof(task.id) }
+                }
+                Button("Excuse") { model.excuse(task.id) }
+                Button("Delete", role: .destructive) { Task { _ = await model.delete(task.id, guardianApproved: true) } }
+            }
+            .controlSize(.small)
+        }
+        .padding(.vertical, 2)
     }
 
     private var rulesSection: some View {
@@ -196,7 +213,7 @@ private struct GuardianPanel: View {
                 HStack {
                     Text("Blackbaud import is on")
                     Spacer()
-                    Button("Turn Off") { _ = model.stopFeed(guardianApproved: true) }
+                    Button("Turn Off") { Task { _ = await model.stopFeed(guardianApproved: true) } }
                 }
             }
             Toggle("Allow asking Claude for up to \(ExtensionPolicy.maxHours) more hours",
@@ -286,7 +303,7 @@ private struct GuardianCreditsPanel: View {
 }
 
 private struct RewardsGuardianSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
 
     @State private var amount = 1.0
     @State private var note = ""
@@ -379,7 +396,7 @@ private struct RewardsGuardianSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Take Off Now") { model.removeWatch(item.id, guardianApproved: true) }
+                    Button("Take Off Now") { Task { _ = await model.removeWatch(item.id, guardianApproved: true) } }
                         .controlSize(.small)
                 }
             }

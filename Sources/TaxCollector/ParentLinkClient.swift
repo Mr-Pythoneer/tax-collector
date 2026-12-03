@@ -1,6 +1,8 @@
 import AppKit
 import CryptoKit
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// Talks to the family's relay server: takes parents' commands, keeps their phones up to date, and pairs new
 /// phones. docs/parent-link-v1.md is the protocol; this is the computer's side of it.

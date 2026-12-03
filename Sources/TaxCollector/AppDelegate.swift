@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 import UserNotifications
 
 @MainActor
@@ -11,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private let router = Router()
     private var statusItem: NSStatusItem!
     private var mainWindow: NSWindow?
+    /// Started by launchd with Ledger installed: no windows or menu bar icon of its own. Its screens are Ledger's
+    /// Assignments and To-Do tabs, and everything that would open a window opens a `ledger://tc/...` link instead.
+    /// The lock window, the checkpoint, the sign-in windows, banners and notifications stay here.
+    private var hidden = false
     private var lockWindow: NSWindow?
     private var detailWindows: [UUID: NSWindow] = [:]
     private var banner: NSPanel?
@@ -25,11 +31,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var isTestCopy = false
     /// The self-test locks and unlocks a scratch copy many times; none of that should reach your screen.
     private var isSelfTest = false
+    /// A `taxcollector://` link that came in before the model was ready, such as the one that launched the app.
+    private var pendingLink: String?
     private(set) var parentLink: ParentLinkClient!
+    /// The command layer every screen goes through: this process's windows directly, Ledger over XPC.
+    private(set) var host: ServiceHost!
     /// Puts the checkpoint over watched sites and apps.
     private(set) var checkpoint: CheckpointController?
 
+    /// Brings the main window forward. Its object can be a `taxcollector://` link, which then opens that task.
     private static let showNotification = Notification.Name(AppModel.label + ".show")
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Here rather than in didFinishLaunching, so the link that launched the app isn't missed.
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleGetURL(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let env = ProcessInfo.processInfo.environment
@@ -60,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if let only = env["TAXCOLLECTOR_ENFORCE_ONLY"], !only.isEmpty {
             model.enforcer.onlyTargets = Set(only.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         }
-        Theme.apply(model.settings.appearance)
+        Appearance.apply(model.settings.appearance)
         model.onLockChange = { [weak self] in self?.lockChanged($0) }
         model.onWarning = { [weak self] in self?.warn($0, remaining: $1) }
         model.onClosedApp = { [weak self] name in
@@ -216,8 +234,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             self.notify(title, body)
         }
 
-        // A snapshot run stays completely out of sight: no menu bar icon either.
-        if snapshotPath == nil && !quiet { setUpStatusItem() }
+        hidden = snapshotPath == nil && CommandLine.arguments.contains("--launchd") && LedgerLink.isInstalled
+        // A snapshot run stays completely out of sight: no menu bar icon either. Hidden, the icon is Ledger's job.
+        if snapshotPath == nil && !quiet && !hidden { setUpStatusItem() }
+        if hidden { model.store.log("HIDDEN: no window or menu bar icon; the screens are in Ledger") }
         setUpNotifications()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
@@ -227,8 +247,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         DistributedNotificationCenter.default().addObserver(
             forName: Self.showNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.showMain() }
+        ) { [weak self] note in
+            let link = note.object as? String
+            MainActor.assumeIsolated {
+                if let link { self?.openLink(link) } else { self?.showMain() }
+            }
         }
 
         model.start()
@@ -236,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let checkpoint = CheckpointController(model: model) { [weak self] item, leave in
                 guard let self else { return NSView() }
                 let hosting = NSHostingView(rootView: CheckpointView(item: item, onLeave: leave)
-                    .environment(self.model).environment(self.router).environment(self.parentLink))
+                    .environment(self.host.client).environment(self.router))
                 // The panel's size follows the window underneath; the content must not shrink it to its own height.
                 hosting.sizingOptions = []
                 return hosting
@@ -246,6 +269,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             // The self-test checks the rules without covering your screen.
             if !isSelfTest { checkpoint.start() }
         }
+        host = ServiceHost(model: model, link: parentLink)
+        host.showLockWindow = { [weak self] in self?.showLockWindow() }
+        host.client.onOpenDetails = { [weak self] in self?.openDetails($0) }
+        // Ledger shows these screens over XPC. Only a copy launchd started has the service; a test copy may let
+        // any app connect (TAXCOLLECTOR_XPC_ANY_CLIENT=1, dry runs only) so a test build of Ledger can reach it.
+        host.start(machService: env["TAXCOLLECTOR_SELFTEST"] == "1" || snapshotPath != nil ? nil : ServiceHost.machServiceFromLaunchd(),
+                   anyClient: dryRun && env["TAXCOLLECTOR_XPC_ANY_CLIENT"] == "1")
         let startedAtLogin = CommandLine.arguments.contains("--launchd")
         if snapshotPath == nil && !quiet && (model.guardian == nil || !startedAtLogin) { showMain() }
         parentLink.start()
@@ -255,10 +285,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             model.settings.justSetUp = false
             model.store.saveSettings(model.settings)
             showMain()
-            showBanner("Tax Collector is set up. It runs in the menu bar and starts when you log in.")
+            showBanner(hidden ? "Tax Collector is set up. It runs in the background and starts when you log in; its screens are in Ledger."
+                              : "Tax Collector is set up. It runs in the menu bar and starts when you log in.")
         }
         if CommandLine.arguments.contains("--finish-setup") && model.guardian != nil {
             finishSetup()
+        }
+        if let link = pendingLink {
+            pendingLink = nil
+            openLink(link)
         }
 
         // Testing aids: open one sheet for a screenshot, or run the self-test and quit.
@@ -422,8 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         } else if kind == "lock" {
             showLockWindow()
         } else if let sheet {
-            showMain()
-            router.mainSheet = sheet
+            present(sheet)
         }
     }
 
@@ -448,7 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             content = AnyView(TodoListView())
             size = NSSize(width: 620, height: 520)
         } else if kind == "main" {
-            content = AnyView(MainView(openLockWindow: {}))
+            content = AnyView(MainView())
             size = NSSize(width: 680, height: 620)
         } else if let sheet {
             content = AnyView(SheetContent(sheet: sheet, dismiss: {}, present: { _ in }))
@@ -457,9 +491,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         let hosting = NSHostingView(rootView: content
             .background(Color(nsColor: .windowBackgroundColor))
-            .environment(model)
-            .environment(router)
-            .environment(parentLink))
+            .environment(host.client)
+            .environment(router))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size ?? NSSize(width: 600, height: 400)),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -487,7 +520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         case "proof": task.map { .proof($0.id) }
         case "lastcheck": task.map { .lastCheck($0.id) }
         case "extend": task.map { .extend($0.id) }
-        case "guardian": .guardian
+        case "guardian": parts.count > 1 ? task.map { .guardianTask($0.id) } : .guardian
         case "guardiancredits": .guardianCredits
         case "log": .log
         case "auditor": .auditor
@@ -507,8 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             return
         }
         model.store.log("TEST last check for \"\(task.title)\"")
-        showMain()
-        router.mainSheet = .lastCheck(task.id)
+        present(.lastCheck(task.id))
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
             guard let self else { return }
             for item in self.model.task(task.id)?.checklist ?? [] {
@@ -537,7 +569,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// One copy only. The launchd copy wins over one opened by hand.
+    /// One copy only. The launchd copy wins over one opened by hand. A copy opened by hand to open a link
+    /// passes the link on to the running copy.
     private func enforceSingleInstance() {
         guard let id = Bundle.main.bundleIdentifier else { return }
         let me = ProcessInfo.processInfo.processIdentifier
@@ -548,8 +581,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             others.forEach { $0.forceTerminate() }
         } else {
             DistributedNotificationCenter.default().postNotificationName(
-                Self.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
+                Self.showNotification, object: pendingLink, userInfo: nil, deliverImmediately: true)
             exit(0)
+        }
+    }
+
+    // MARK: Links
+
+    @objc private func handleGetURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
+        guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue else { return }
+        openLink(text)
+    }
+
+    /// Opens a `taxcollector://task/<id>[/proof|/extend]` link (see `DeepLink`). A link Tax Collector can't
+    /// use, or one for a task it doesn't have, just brings the main window forward.
+    private func openLink(_ text: String) {
+        guard model != nil else {
+            pendingLink = text
+            return
+        }
+        guard let link = DeepLink(string: text) else {
+            model.store.log("LINK not one Tax Collector opens: \(text.prefix(120))")
+            return showMain()
+        }
+        if hidden, !(link.action == .proof && model.lock.isLocked) {
+            // The same screen in Ledger. While locked, proof still goes in the lock window, below.
+            model.store.log("LINK \(link.action.rawValue) handed to Ledger")
+            return openInLedger(LedgerLink.path(for: link))
+        }
+        guard let task = model.task(link.taskID) else {
+            model.store.log("LINK no task \(link.taskID.uuidString)")
+            return showMain()
+        }
+        model.store.log("LINK \(link.action.rawValue) for \"\(task.title)\"")
+        switch link.action {
+        case .details:
+            openDetails(task.id)
+        case .proof where task.isPending:
+            // While locked, proof goes in the lock window, where the menu's Submit Proof… goes too.
+            if model.lock.isLocked {
+                showLockWindow()
+                router.lockSheet = .proof(task.id)
+            } else {
+                present(.proof(task.id))
+            }
+        case .proof:
+            // Already proven or excused: the details window says so and offers what's left, like the last check.
+            openDetails(task.id)
+        case .extend:
+            // The sheet itself explains when more time can't be asked for.
+            present(.extend(task.id))
+        case .guardian:
+            // Only the code prompt: everything past it stays behind the code, however the sheet was opened.
+            showGuardian(.guardianTask(task.id))
         }
     }
 
@@ -582,18 +666,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let left = Fmt.span(remaining)
         let name = Agenda.courseAndTitle(task).title
         if remaining <= 5 * 60 {
-            notify("Locking in \(left)", "“\(name)” has no proof yet. Save your work in other apps.")
+            notify("Locking in \(left)", "“\(name)” has no proof yet. Save your work in other apps.",
+                   link: DeepLink(taskID: task.id, action: .proof).url)
             showBanner("Locking in \(left) unless “\(name)” has proof. Save your work.")
         } else {
-            notify("“\(name)” is due in \(left)", "Submit proof before then to keep your Mac unlocked.")
+            notify("“\(name)” is due in \(left)", "Submit proof before then to keep your Mac unlocked.",
+                   link: DeepLink(taskID: task.id, action: .proof).url)
         }
     }
 
     // MARK: Windows
 
+    /// The task list: Ledger's Assignments tab when hidden, otherwise this app's own window.
     func showMain() {
+        if hidden { return openInLedger("assignments") }
+        showMainWindow()
+    }
+
+    /// Shows a screen over the task list: in Ledger when hidden (it opens the screens its links name, and the
+    /// task list for the rest), otherwise over this app's own window.
+    private func present(_ sheet: Sheet) {
+        if hidden { return openInLedger(LedgerLink.path(for: sheet)) }
+        showMainWindow()
+        router.mainSheet = sheet
+    }
+
+    /// Opens `ledger://tc/<path>`. If Ledger has gone, Tax Collector shows its own window and menu again.
+    private func openInLedger(_ path: String) {
+        guard LedgerLink.isInstalled, let url = LedgerLink.url(path) else {
+            model.store.log("LEDGER isn't installed: showing Tax Collector's own window")
+            hidden = false
+            if statusItem == nil { setUpStatusItem() }
+            return showMainWindow()
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    private func showMainWindow() {
         if mainWindow == nil {
-            let view = MainView(openLockWindow: { [weak self] in self?.showLockWindow() })
+            let view = MainView()
             mainWindow = makeWindow(title: "Tax Collector", size: NSSize(width: 680, height: 620),
                                     closable: true, toolbar: true, content: view)
             if !isTestCopy { mainWindow?.setFrameAutosaveName("TaxCollectorMain") }
@@ -604,6 +715,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     /// One window per assignment, so you can keep its instructions open while you work.
     func openDetails(_ taskID: UUID) {
+        if hidden { return openInLedger("task/\(taskID.uuidString)") }
         guard let task = model.task(taskID) else { return }
         let window = detailWindows[taskID] ?? makeWindow(
             title: Agenda.courseAndTitle(task).title, size: NSSize(width: 620, height: 660), closable: true, toolbar: false,
@@ -632,7 +744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                               backing: .buffered, defer: false)
         window.title = title
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: content.environment(model).environment(router).environment(parentLink))
+        let hosting = NSHostingView(rootView: content.environment(host.client).environment(router))
         if toolbar {
             // Let the SwiftUI toolbar and title become the window's own.
             hosting.sceneBridgingOptions = [.toolbars, .title]
@@ -772,34 +884,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if let why = model.signIn() { showBanner(why) }
     }
     @objc private func menuRewards() {
-        showMain()
-        router.mainSheet = .rewards
+        present(.rewards)
     }
     @objc private func menuPayUp() { showLockWindow() }
     @objc private func menuNewTask() {
-        showMain()
-        router.mainSheet = .newTask
+        present(.newTask)
     }
-    @objc private func menuGuardian() {
+    @objc private func menuGuardian() { showGuardian(.guardian) }
+
+    private func showGuardian(_ sheet: Sheet) {
         if model.lock.isLocked {
             showLockWindow()
-            router.lockSheet = .guardian
+            router.lockSheet = sheet
         } else {
-            showMain()
-            router.mainSheet = .guardian
+            present(sheet)
         }
     }
+
     @objc private func menuBlackbaud() {
-        showMain()
-        router.mainSheet = .blackbaud
+        present(.blackbaud)
     }
     @objc private func menuTeams() {
-        showMain()
-        router.mainSheet = .teams
+        present(.teams)
     }
     @objc private func menuLog() {
-        showMain()
-        router.mainSheet = .log
+        present(.log)
     }
     @objc private func menuAppearance(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? String else { return }
@@ -818,11 +927,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
-    private func notify(_ title: String, _ body: String) {
+    /// `link`: a `taxcollector://` link that clicking the notification opens (in Ledger when hidden).
+    private func notify(_ title: String, _ body: String, link: URL? = nil) {
         guard notificationsAllowed, !isSelfTest else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        if let link { content.userInfo = ["link": link.absoluteString] }
         content.sound = .default
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
@@ -831,6 +942,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+
+    /// A click on a notification: its task's screen, or the task list.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let link = response.notification.request.content.userInfo["link"] as? String
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if let link { self.openLink(link) } else { self.showMain() }
+            }
+            completionHandler()
+        }
     }
 }
 

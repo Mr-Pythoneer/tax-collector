@@ -1,4 +1,5 @@
 import AppKit
+import TaxCollectorKit
 
 enum SetupError: LocalizedError {
     case launchctl(String)
@@ -32,7 +33,9 @@ enum BackgroundAgent {
         guard let data = try? Data(contentsOf: plistURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let arguments = plist["ProgramArguments"] as? [String] else { return false }
-        return arguments.first == executablePath
+        // An agent from before 0.13 has no service for Ledger: set up again so it gets one.
+        let services = plist["MachServices"] as? [String: Any] ?? [:]
+        return arguments.first == executablePath && services[TCService.machService(label: label)] != nil
     }
 
     /// The background copy starts the app from exactly where it is, so it has to live in an Applications folder,
@@ -52,6 +55,8 @@ enum BackgroundAgent {
         var plist: [String: Any] = [
             "Label": label,
             "ProgramArguments": [executablePath, "--launchd"],
+            // Ledger shows Tax Collector's screens through this service (TCService.machService).
+            "MachServices": [TCService.machService(label: label): true],
             "RunAtLoad": true,
             "KeepAlive": true,
             "ThrottleInterval": 2,

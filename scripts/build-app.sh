@@ -15,7 +15,7 @@ fi
 swift build -c release --arch arm64
 BIN="$(swift build -c release --arch arm64 --show-bin-path)/TaxCollector"
 APP="build.noindex/Tax Collector.app"
-VERSION="0.9.0"
+VERSION="0.13.0"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -34,7 +34,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-    <key>CFBundleVersion</key><string>12</string>
+    <key>CFBundleVersion</key><string>29</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>io.github.mrpythoneer.taxcollector</string>
+            <key>CFBundleURLSchemes</key><array><string>taxcollector</string></array>
+        </dict>
+    </array>
     <key>NSAppleEventsUsageDescription</key><string>Tax Collector reads the address of the tab in front, to put the checkpoint over sites on your watchlist. It doesn't change or close anything.</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>

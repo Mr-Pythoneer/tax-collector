@@ -256,6 +256,42 @@ Other programs on this Mac can hand Tax Collector a task by dropping a small JSO
 - An imported task follows every normal rule: you can edit or delete it until 24 hours before it's due, and it needs proof like any other.
 - A file that can't be used is moved to `inbox/rejected/`, named with the reason, and the reason goes in the event log. At most 20 files are read per check.
 
+## Screens in Ledger
+
+Tax Collector's screens are a library (`TaxCollectorUI`, on `TaxCollectorKit`'s `TCClient`), so another app can show
+them. Ledger does: it talks to the running Tax Collector over XPC (`<label>.agent`, listed under `MachServices` in
+the LaunchAgent) and never touches Tax Collector's files.
+
+- **One writer.** Every screen, in Ledger or in Tax Collector's own lock window, sends commands; only the background
+  process changes anything. The state it sends back has no secrets: no guardian code record, no feed link token,
+  no Claude token, no phone keys.
+- **The guardian code is checked by the process.** A right code returns a token that lives 15 minutes (only in
+  memory, so a restart drops it); every guardian-only command is refused without it, and wrong codes keep their
+  cooldown. Closing the guardian panel drops the token.
+- **Only Ledger connects:** the service accepts only an app signed as `io.github.mrpythoneer.ledger` by its
+  developer. Ledger counts as Tax Collector: it's never closed, blocked or watched.
+- **Hidden when Ledger is installed.** The copy launchd starts then has no window, details windows or menu bar
+  icon of its own; it still shows in Activity Monitor (Force Quit restarts it in about 2 seconds). Its
+  `taxcollector://` links, notification clicks, a refused quit and opening the app by hand all open Ledger
+  (`ledger://tc/assignments`, `/todo`, `/new`, `/task/<id>`, `/task/<id>/proof|extend|guardian`). The lock window,
+  the checkpoint, the Blackbaud and Teams sign-in windows, banners and notifications stay. Without Ledger, or when
+  opened by hand before setup (first-time setup happens in Tax Collector's own window), everything is as before,
+  menu bar included. The menu bar's countdown of free time and its menu go with the icon; Rewards shows both.
+- **Testing.** A dry-run test copy installed with `TAXCOLLECTOR_LABEL` and `TAXCOLLECTOR_XPC_ANY_CLIENT=1` accepts
+  any app, so `swift run tc-probe <label>.agent <code>` can check it end to end (the guardian rules, adding and
+  deleting, reconnecting after a force-quit with `--watch-restart`).
+
+## Links for other apps
+
+Other apps on this Mac, like a calendar that shows your assignments, can open one task with a link:
+
+- `taxcollector://task/<id>` opens its details window.
+- `taxcollector://task/<id>/proof` opens **Submit Proof** for it (in the lock window while the Mac is locked). A task that's already proven opens its details instead.
+- `taxcollector://task/<id>/extend` opens **Ask for More Time**, which says so when more time can't be asked for.
+- `taxcollector://task/<id>/guardian` opens the guardian code prompt. With the right code, Guardian Settings shows that task first. No link excuses or approves anything by itself, so another app can't get past the code.
+
+`<id>` is the task's `id` in `tasks.json`, in either case. A link for a task Tax Collector doesn't have, or any other link, just opens the main window. Posting the distributed notification `io.github.mrpythoneer.taxcollector.show` with the link as its object does the same; with no object it only opens the main window, as it always has. Links need 0.9.1 or newer.
+
 ## Data
 
 Everything lives in `~/Library/Application Support/TaxCollector/`:

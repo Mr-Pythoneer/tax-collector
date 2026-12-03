@@ -1,5 +1,7 @@
 import AppKit
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// Testing aid, only with `TAXCOLLECTOR_SELFTEST=1` and a throwaway `TAXCOLLECTOR_DATA_DIR`: runs the app's
 /// own model through every feature and returns a PASS/FAIL report. It uses a fake Claude program and a fake

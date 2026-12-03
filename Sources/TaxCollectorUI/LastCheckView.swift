@@ -1,10 +1,11 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// After proof is accepted: tick off everything the assignment asked for, then Tax Collector
 /// marks it complete in Blackbaud, or turns it in on Teams, for you.
 struct LastCheckPanel: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let taskID: UUID
 
     var body: some View {
@@ -97,7 +98,7 @@ struct LastCheckPanel: View {
 }
 
 struct LastCheckView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let taskID: UUID
     let dismiss: () -> Void
 

@@ -1,5 +1,7 @@
 import Foundation
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// The few Blackbaud (myschoolapp) web endpoints Tax Collector uses. They're the ones the student
 /// website itself calls. Blackbaud doesn't publish them, so they all live here in case they change.

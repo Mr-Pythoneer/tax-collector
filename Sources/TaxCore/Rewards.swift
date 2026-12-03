@@ -534,7 +534,7 @@ public enum Rewards {
         return item
     }
 
-    public enum RemoveResult: Equatable, Sendable {
+    public enum RemoveResult: Codable, Equatable, Sendable {
         case removed
         case scheduled(at: Date)
     }
