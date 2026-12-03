@@ -86,15 +86,21 @@ public enum ICal {
 
     // MARK: Lines
 
-    struct ContentLine: Equatable {
-        var name: String
-        var params: [String: String]
-        var value: String
+    public struct ContentLine: Equatable, Sendable {
+        public var name: String
+        public var params: [String: String]
+        public var value: String
+
+        public init(name: String, params: [String: String], value: String) {
+            self.name = name
+            self.params = params
+            self.value = value
+        }
     }
 
     /// Splits the file into logical lines, joining folded ones (a line break followed by a space or tab).
     /// Works on bytes so a UTF-8 character split across a fold comes back whole.
-    static func logicalLines(_ data: Data) -> [String] {
+    public static func logicalLines(_ data: Data) -> [String] {
         var bytes = [UInt8](data)
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes.removeFirst(3) }
         var lines: [String] = []
@@ -122,7 +128,7 @@ public enum ICal {
     }
 
     /// `NAME;PARAM=VALUE;PARAM="a:b":value`. Colons and semicolons inside quotes don't count.
-    static func contentLine(_ line: String) -> ContentLine? {
+    public static func contentLine(_ line: String) -> ContentLine? {
         var segments: [Substring] = []
         var segmentStart = line.startIndex
         var valueStart: String.Index?
@@ -156,7 +162,7 @@ public enum ICal {
     }
 
     /// TEXT escapes: `\n` `\N` `\,` `\;` `\\`.
-    static func unescape(_ text: String) -> String {
+    public static func unescape(_ text: String) -> String {
         guard text.contains("\\") else { return text }
         var out = ""
         var it = text.makeIterator()
@@ -175,7 +181,7 @@ public enum ICal {
     }
 
     /// Splits a list value on commas that aren't escaped.
-    static func splitList(_ value: String) -> [String] {
+    public static func splitList(_ value: String) -> [String] {
         var parts: [String] = []
         var current = ""
         var escaped = false
@@ -231,7 +237,7 @@ public enum ICal {
     private static let utc = TimeZone(identifier: "UTC")!
 
     /// `20261016` (all day), `20261016T153000Z` (UTC), `20261016T153000` with or without a TZID.
-    static func time(_ raw: String, params: [String: String], zone: TimeZone) -> ICalTime? {
+    public static func time(_ raw: String, params: [String: String], zone: TimeZone) -> ICalTime? {
         let value = raw.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "-", with: "")
             .replacingOccurrences(of: ":", with: "")
@@ -263,7 +269,7 @@ public enum ICal {
     }
 
     /// IANA names, Windows names (Blackbaud runs on .NET), and prefixed ids like `/mozilla.org/20050126_1/America/New_York`.
-    static func timeZone(named raw: String) -> TimeZone? {
+    public static func timeZone(named raw: String) -> TimeZone? {
         let name = raw.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"")))
         guard !name.isEmpty else { return nil }
         if let tz = TimeZone(identifier: name) { return tz }
