@@ -1,5 +1,7 @@
 import AppKit
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 import WebKit
 
 /// Reads your Microsoft Teams assignments as you, through the Teams web app signed in with your own login.

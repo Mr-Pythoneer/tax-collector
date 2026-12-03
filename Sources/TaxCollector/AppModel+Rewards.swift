@@ -1,6 +1,8 @@
 import AppKit
 import CryptoKit
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// Credits, free time, the watchlist, research passes and the wishlist (rules in TaxCore/Rewards.swift).
 extension AppModel {
@@ -111,6 +113,8 @@ extension AppModel {
 
     func addApp(id: String, name: String) -> String? {
         if id == selfBundleID { return "Tax Collector can't watch itself." }
+        if id == Allowlist.ledgerBundleID { return "Ledger shows Tax Collector, so it can't be watched." }
+        if Allowlist.implicit.contains(id) { return "The Mac needs that app, so it can't be watched." }
         return addWatch(.app(id: id, name: name))
     }
 

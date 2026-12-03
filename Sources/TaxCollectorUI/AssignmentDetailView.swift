@@ -1,18 +1,21 @@
 import AppKit
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Everything about one assignment: what to do, the teacher's files and links, and your proof so far.
 /// A window of its own, so it can stay open next to Word while you work.
-struct AssignmentDetailView: View {
-    @Environment(AppModel.self) private var model
+public struct AssignmentDetailView: View {
+    @Environment(TCClient.self) private var model
     let taskID: UUID
+
+    public init(taskID: UUID) { self.taskID = taskID }
     @State private var sheet: Sheet?
     /// The teacher's instructions, converted once per page.
     @State private var instructionsText: AttributedString?
     @State private var detailsText: AttributedString?
 
-    var body: some View {
+    public var body: some View {
         Group {
             if let task = model.task(taskID) {
                 ScrollView {
@@ -320,8 +323,8 @@ struct AssignmentDetailView: View {
 /// Turns the teacher's HTML (or plain text) into text with working links, in the window's own font and colors.
 /// The HTML import spins WebKit up, so the view runs it once per page, never while drawing.
 @MainActor
-enum RichText {
-    static func fromHTML(_ html: String) -> AttributedString? {
+public enum RichText {
+    public static func fromHTML(_ html: String) -> AttributedString? {
         // The import turns <br> and the end of a paragraph into the same "\n", so mark <br> first.
         let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: #"<br\s*/?>"#, with: "&#x2028;", options: [.regularExpression, .caseInsensitive])
@@ -405,7 +408,7 @@ enum RichText {
     }
 
     /// Plain text with any web addresses made clickable.
-    static func linkified(_ text: String) -> AttributedString {
+    public static func linkified(_ text: String) -> AttributedString {
         var result = AttributedString(text)
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return result }
         for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
@@ -420,7 +423,7 @@ enum RichText {
 
 /// Clicking a task's row opens its details. The row lights up under the pointer so you can tell it does.
 private struct OpensDetails: ViewModifier {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let taskID: UUID
     @State private var hovered = false
 

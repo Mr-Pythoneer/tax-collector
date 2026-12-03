@@ -55,8 +55,12 @@ public enum Allowlist {
         App(name: "Yandex Browser", bundleID: "ru.yandex.desktop.yandex-browser"),
     ]
 
+    /// Ledger shows Tax Collector's screens, so it counts as Tax Collector: never closed, blocked or watched.
+    public static let ledgerBundleID = "io.github.mrpythoneer.ledger"
+
     /// Things the Mac (or the allowed apps) need to keep working. Not shown in the list.
     public static let implicit: Set<String> = [
+        ledgerBundleID,
         "com.apple.finder",
         "com.apple.dock",
         "com.apple.loginwindow",

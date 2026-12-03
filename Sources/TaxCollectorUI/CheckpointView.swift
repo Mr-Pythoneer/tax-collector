@@ -1,12 +1,18 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Shown over a watched site or app. Nothing is closed: you use your time, buy some, ask for a school pass, or leave.
 /// It fills the panel, which follows the window underneath, and covers it so the page can't be used.
-struct CheckpointView: View {
-    @Environment(AppModel.self) private var model
+public struct CheckpointView: View {
+    @Environment(TCClient.self) private var model
     let item: WatchItem
     let onLeave: () -> Void
+
+    public init(item: WatchItem, onLeave: @escaping () -> Void) {
+        self.item = item
+        self.onLeave = onLeave
+    }
 
     private enum Mode { case choose, buy, school }
 
@@ -22,7 +28,7 @@ struct CheckpointView: View {
     /// The pass you just asked for, so its answer stays up after Claude decides.
     @State private var sentID: UUID?
 
-    var body: some View {
+    public var body: some View {
         GeometryReader { geo in
             ScrollView {
                 card
@@ -104,7 +110,7 @@ struct CheckpointView: View {
             } else {
                 if model.freeTimeLeft > 0 {
                     Button {
-                        message = model.signIn()
+                        Task { message = await model.signIn() }
                     } label: {
                         Text("Use My Time Left (\(Credits.duration(model.freeTimeLeft)))").frame(maxWidth: .infinity)
                     }
@@ -166,7 +172,7 @@ struct CheckpointView: View {
                 .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Buy and Sign In") {
-                    message = model.buyTimeAndSignIn(credits: cost)
+                    Task { message = await model.buyTimeAndSignIn(credits: cost) }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
@@ -230,12 +236,14 @@ struct CheckpointView: View {
 
     private func ask() {
         guard let taskID else { return }
-        if let why = model.askPass(itemID: item.id, taskID: taskID, reason: reason) {
-            message = why
-            return
+        Task {
+            if let why = await model.askPass(itemID: item.id, taskID: taskID, reason: reason) {
+                message = why
+                return
+            }
+            message = nil
+            sentID = model.latestPass(itemID: item.id)?.id
         }
-        message = nil
-        sentID = model.latestPass(itemID: item.id)?.id
     }
 
     /// A pass still being decided, or the answer to the one you just asked for.

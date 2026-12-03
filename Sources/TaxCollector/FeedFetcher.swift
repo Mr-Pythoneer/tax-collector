@@ -1,5 +1,7 @@
 import Foundation
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// Downloads a calendar feed and parses it. Never touches tasks itself.
 enum FeedFetcher {

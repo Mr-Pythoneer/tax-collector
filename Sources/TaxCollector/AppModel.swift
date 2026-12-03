@@ -1,36 +1,8 @@
 import AppKit
 import Observation
 import TaxCore
-
-enum GuardianCheck: Equatable {
-    case ok
-    case wrong
-    case coolingDown(until: Date)
-}
-
-/// An assignment's page from Blackbaud, as far as it has loaded.
-enum DetailsState: Equatable {
-    case loading
-    case loaded(AssignmentDetails)
-    case failed(String, signedOut: Bool)
-}
-
-/// What's left before Tax Collector can lock anything.
-enum SetupNeed: Equatable {
-    case moveToApplications
-    case runInBackground
-}
-
-enum EditResult {
-    case saved
-    case needsGuardian
-}
-
-/// What checking a pasted feed link found, before anything is imported.
-enum FeedCheck {
-    case ok(url: URL, upcoming: [BlackbaudAssignment], total: Int)
-    case bad(String)
-}
+import TaxCollectorKit
+import TaxCollectorUI
 
 @MainActor
 @Observable
@@ -816,7 +788,7 @@ final class AppModel {
     func setAppearance(_ appearance: String) {
         settings.appearance = appearance
         store.saveSettings(settings)
-        Theme.apply(appearance)
+        Appearance.apply(appearance)
     }
 
     // MARK: Last check

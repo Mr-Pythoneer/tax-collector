@@ -1,15 +1,21 @@
 import Foundation
 
 /// What an assignment's page in Blackbaud shows: the full instructions and the teacher's files and links.
-public struct AssignmentDetails: Equatable, Sendable {
-    public struct Attachment: Equatable, Sendable, Identifiable {
+public struct AssignmentDetails: Codable, Equatable, Sendable {
+    public struct Attachment: Codable, Equatable, Sendable, Identifiable {
         public var id: String { url.absoluteString }
         public var title: String
         public var fileName: String
         public var url: URL
+
+        public init(title: String, fileName: String, url: URL) {
+            self.title = title
+            self.fileName = fileName
+            self.url = url
+        }
     }
 
-    public struct Link: Equatable, Sendable, Identifiable {
+    public struct Link: Codable, Equatable, Sendable, Identifiable {
         public var id: String { url.absoluteString }
         public var title: String
         public var url: URL

@@ -1,8 +1,9 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 struct TaskEditorView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let editing: UUID?
     let dismiss: () -> Void
     let askGuardian: () -> Void
@@ -207,21 +208,23 @@ struct TaskEditorView: View {
     }
 
     private func save() {
-        if var t = original {
-            t.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            t.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
-            t.dueDate = due
-            if model.saveEdit(t) == .needsGuardian {
-                blocked = true
-                return
+        Task {
+            if var t = original {
+                t.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                t.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
+                t.dueDate = due
+                if await model.saveEdit(t) == .needsGuardian {
+                    blocked = true
+                    return
+                }
+            } else if repeats {
+                model.addRecurring(title: title, details: details, unit: unit, interval: interval, weekdays: weekdays,
+                                   minuteOfDay: minuteOfDay, startDate: start)
+            } else {
+                await model.addTask(title: title, details: details, due: due)
             }
-        } else if repeats {
-            model.addRecurring(title: title, details: details, unit: unit, interval: interval, weekdays: weekdays,
-                               minuteOfDay: minuteOfDay, startDate: start)
-        } else {
-            model.addTask(title: title, details: details, due: due)
+            dismiss()
         }
-        dismiss()
     }
 }
 

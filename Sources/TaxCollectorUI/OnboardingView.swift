@@ -1,9 +1,10 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// First launch: explain the rules, then have someone else set the guardian code.
 struct OnboardingView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     @State private var code = ""
     @State private var code2 = ""
     @State private var message = ""

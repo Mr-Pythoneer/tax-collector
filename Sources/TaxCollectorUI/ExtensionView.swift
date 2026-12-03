@@ -1,9 +1,10 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Ask Claude for up to 12 more hours. Only with a good track record, once per task, before the deadline.
 struct ExtensionView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let taskID: UUID
     let dismiss: () -> Void
 
@@ -102,8 +103,7 @@ struct ExtensionView: View {
                 Spacer()
                 Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Button("Ask Claude") {
-                    model.requestExtension(taskID: taskID, hours: hours, reason: reason)
-                    sentID = model.latestExtension(taskID)?.id
+                    Task { sentID = await model.requestExtension(taskID: taskID, hours: hours, reason: reason) }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!reasonOK)

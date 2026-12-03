@@ -256,6 +256,24 @@ Other programs on this Mac can hand Tax Collector a task by dropping a small JSO
 - An imported task follows every normal rule: you can edit or delete it until 24 hours before it's due, and it needs proof like any other.
 - A file that can't be used is moved to `inbox/rejected/`, named with the reason, and the reason goes in the event log. At most 20 files are read per check.
 
+## Screens in Ledger
+
+Tax Collector's screens are a library (`TaxCollectorUI`, on `TaxCollectorKit`'s `TCClient`), so another app can show
+them. Ledger does: it talks to the running Tax Collector over XPC (`<label>.agent`, listed under `MachServices` in
+the LaunchAgent) and never touches Tax Collector's files.
+
+- **One writer.** Every screen, in Ledger or in Tax Collector's own lock window, sends commands; only the background
+  process changes anything. The state it sends back has no secrets: no guardian code record, no feed link token,
+  no Claude token, no phone keys.
+- **The guardian code is checked by the process.** A right code returns a token that lives 15 minutes (only in
+  memory, so a restart drops it); every guardian-only command is refused without it, and wrong codes keep their
+  cooldown. Closing the guardian panel drops the token.
+- **Only Ledger connects:** the service accepts only an app signed as `io.github.mrpythoneer.ledger` by its
+  developer. Ledger counts as Tax Collector: it's never closed, blocked or watched.
+- **Testing.** A dry-run test copy installed with `TAXCOLLECTOR_LABEL` and `TAXCOLLECTOR_XPC_ANY_CLIENT=1` accepts
+  any app, so `swift run tc-probe <label>.agent <code>` can check it end to end (the guardian rules, adding and
+  deleting, reconnecting after a force-quit with `--watch-restart`).
+
 ## Links for other apps
 
 Other apps on this Mac, like a calendar that shows your assignments, can open one task with a link:

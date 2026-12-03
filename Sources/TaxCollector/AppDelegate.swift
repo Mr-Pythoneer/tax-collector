@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 import UserNotifications
 
 @MainActor
@@ -28,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// A `taxcollector://` link that came in before the model was ready, such as the one that launched the app.
     private var pendingLink: String?
     private(set) var parentLink: ParentLinkClient!
+    /// The command layer every screen goes through: this process's windows directly, Ledger over XPC.
+    private(set) var host: ServiceHost!
     /// Puts the checkpoint over watched sites and apps.
     private(set) var checkpoint: CheckpointController?
 
@@ -70,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if let only = env["TAXCOLLECTOR_ENFORCE_ONLY"], !only.isEmpty {
             model.enforcer.onlyTargets = Set(only.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         }
-        Theme.apply(model.settings.appearance)
+        Appearance.apply(model.settings.appearance)
         model.onLockChange = { [weak self] in self?.lockChanged($0) }
         model.onWarning = { [weak self] in self?.warn($0, remaining: $1) }
         model.onClosedApp = { [weak self] name in
@@ -249,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             let checkpoint = CheckpointController(model: model) { [weak self] item, leave in
                 guard let self else { return NSView() }
                 let hosting = NSHostingView(rootView: CheckpointView(item: item, onLeave: leave)
-                    .environment(self.model).environment(self.router).environment(self.parentLink))
+                    .environment(self.host.client).environment(self.router))
                 // The panel's size follows the window underneath; the content must not shrink it to its own height.
                 hosting.sizingOptions = []
                 return hosting
@@ -259,6 +263,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             // The self-test checks the rules without covering your screen.
             if !isSelfTest { checkpoint.start() }
         }
+        host = ServiceHost(model: model, link: parentLink)
+        host.showLockWindow = { [weak self] in self?.showLockWindow() }
+        host.client.onOpenDetails = { [weak self] in self?.openDetails($0) }
+        // Ledger shows these screens over XPC. Only a copy launchd started has the service; a test copy may let
+        // any app connect (TAXCOLLECTOR_XPC_ANY_CLIENT=1, dry runs only) so a test build of Ledger can reach it.
+        host.start(machService: env["TAXCOLLECTOR_SELFTEST"] == "1" || snapshotPath != nil ? nil : ServiceHost.machServiceFromLaunchd(),
+                   anyClient: dryRun && env["TAXCOLLECTOR_XPC_ANY_CLIENT"] == "1")
         let startedAtLogin = CommandLine.arguments.contains("--launchd")
         if snapshotPath == nil && !quiet && (model.guardian == nil || !startedAtLogin) { showMain() }
         parentLink.start()
@@ -465,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             content = AnyView(TodoListView())
             size = NSSize(width: 620, height: 520)
         } else if kind == "main" {
-            content = AnyView(MainView(openLockWindow: {}))
+            content = AnyView(MainView())
             size = NSSize(width: 680, height: 620)
         } else if let sheet {
             content = AnyView(SheetContent(sheet: sheet, dismiss: {}, present: { _ in }))
@@ -474,9 +485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         let hosting = NSHostingView(rootView: content
             .background(Color(nsColor: .windowBackgroundColor))
-            .environment(model)
-            .environment(router)
-            .environment(parentLink))
+            .environment(host.client)
+            .environment(router))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size ?? NSSize(width: 600, height: 400)),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -659,7 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     func showMain() {
         if mainWindow == nil {
-            let view = MainView(openLockWindow: { [weak self] in self?.showLockWindow() })
+            let view = MainView()
             mainWindow = makeWindow(title: "Tax Collector", size: NSSize(width: 680, height: 620),
                                     closable: true, toolbar: true, content: view)
             if !isTestCopy { mainWindow?.setFrameAutosaveName("TaxCollectorMain") }
@@ -698,7 +708,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                               backing: .buffered, defer: false)
         window.title = title
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: content.environment(model).environment(router).environment(parentLink))
+        let hosting = NSHostingView(rootView: content.environment(host.client).environment(router))
         if toolbar {
             // Let the SwiftUI toolbar and title become the window's own.
             hosting.sceneBridgingOptions = [.toolbars, .title]

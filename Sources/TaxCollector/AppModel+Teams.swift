@@ -1,5 +1,7 @@
 import Foundation
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// Importing Microsoft Teams Assignments. Works like the Blackbaud feed, but you sign in instead of pasting a link.
 extension AppModel {

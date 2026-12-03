@@ -1,7 +1,9 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
-enum Sheet: Identifiable, Equatable {
+/// A screen shown over the window. A host can open one for a task, e.g. `router.mainSheet = .proof(id)`.
+public enum Sheet: Identifiable, Equatable {
     case newTask
     case edit(UUID)
     case proof(UUID)
@@ -16,8 +18,10 @@ enum Sheet: Identifiable, Equatable {
     case teams
     case extend(UUID)
     case rewards
+    /// The assignment's page (instructions, the teacher's files and links).
+    case details(UUID)
 
-    var id: String {
+    public var id: String {
         switch self {
         case .newTask: "new"
         case let .edit(id): "edit-\(id)"
@@ -32,6 +36,7 @@ enum Sheet: Identifiable, Equatable {
         case .teams: "teams"
         case let .extend(id): "extend-\(id)"
         case .rewards: "rewards"
+        case let .details(id): "details-\(id)"
         }
     }
 }
@@ -39,28 +44,29 @@ enum Sheet: Identifiable, Equatable {
 /// Lets the menu bar ask a window to show a sheet.
 @MainActor
 @Observable
-final class Router {
-    var mainSheet: Sheet?
-    var lockSheet: Sheet?
+public final class Router {
+    public var mainSheet: Sheet?
+    public var lockSheet: Sheet?
+    public init() {}
 }
 
-struct MainView: View {
-    @Environment(AppModel.self) private var model
+public struct MainView: View {
+    @Environment(TCClient.self) private var model
     @Environment(Router.self) private var router
-    var openLockWindow: () -> Void
+    public init() {}
     @AppStorage("mainTab") private var tab: MainTab = .assignments
 
-    var body: some View {
+    public var body: some View {
         @Bindable var router = router
         Group {
             if model.needsParentForGuardianSetup {
                 AskParentView()
-            } else if model.guardian == nil {
+            } else if !model.hasGuardian {
                 OnboardingView()
             } else {
                 Group {
                     switch tab {
-                    case .assignments: TaskListView(openLockWindow: openLockWindow)
+                    case .assignments: TaskListView()
                     case .todo: TodoListView()
                     }
                 }
@@ -77,18 +83,14 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 540, minHeight: 460)
-        .sheet(item: $router.mainSheet) { sheet in
-            SheetContent(sheet: sheet, dismiss: { router.mainSheet = nil },
-                         present: { router.mainSheet = $0 })
-        }
+        .taxCollectorSheets()
     }
 }
 
 /// Everything you owe, soonest first and grouped by day, like Reminders' Scheduled list.
 struct TaskListView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     @Environment(Router.self) private var router
-    let openLockWindow: () -> Void
     @State private var showCompleted = false
 
     var body: some View {
@@ -246,13 +248,13 @@ struct TaskListView: View {
                               title: "Locked by \(parentLock.by)" + (parentLock.until.map { " until \(Fmt.time.string(from: $0))" } ?? ""),
                               detail: parentLock.strength == .all ? "Every app closes except Finder and Tax Collector."
                                   : "Apps other than the allowed ones keep closing.",
-                              button: "Show", action: openLockWindow))
+                              button: "Show", action: model.showLockWindow))
         } else if model.lock.isLocked {
             out.append(Notice(id: "lock", symbol: "lock.fill", color: .red, title: "Your Mac is locked",
                               detail: model.lock.overdue.isEmpty
                                   ? "Late penalty. It unlocks by itself when the time is up."
                                   : "Other apps will close until the overdue tasks below have proof.",
-                              button: "Show", action: openLockWindow))
+                              button: "Show", action: model.showLockWindow))
         } else if let until = model.lock.overrideUntil {
             out.append(Notice(id: "override", symbol: "key.fill", color: .orange,
                               title: "Unlocked until \(Fmt.time.string(from: until))",
@@ -361,7 +363,7 @@ extension AgendaSection {
 }
 
 extension TaxTask {
-    var blackbaudMarkFailed: Bool {
+    public var blackbaudMarkFailed: Bool {
         if case .failed = blackbaudMark { return true }
         return false
     }
@@ -373,7 +375,7 @@ extension TaxTask {
 }
 
 struct TaskRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     @Environment(Router.self) private var router
     let task: TaxTask
     /// Day sections already show the date, so rows there show only the time.
@@ -446,7 +448,7 @@ struct TaskRow: View {
                 Button("Stop Repeating") { model.stopRepeating(series.id) }
             }
             Button("Delete", role: .destructive) {
-                if model.delete(task.id) == .needsGuardian { router.mainSheet = .guardian }
+                Task { if await model.delete(task.id) == .needsGuardian { router.mainSheet = .guardian } }
             }
         }
     }
@@ -528,7 +530,7 @@ struct TaskRow: View {
 
 /// A task that comes back every week: its schedule, and a way to stop it.
 struct RepeatRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let series: RecurringTask
 
     var body: some View {
@@ -549,7 +551,7 @@ struct RepeatRow: View {
 
 /// A finished task: kept quiet so what's still due stays the focus.
 struct CompletedRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     @Environment(Router.self) private var router
     let task: TaxTask
 
@@ -581,19 +583,25 @@ struct CompletedRow: View {
             Button("Show Details…") { model.onOpenDetails(task.id) }
             Divider()
             Button("Delete", role: .destructive) {
-                if model.delete(task.id) == .needsGuardian { router.mainSheet = .guardian }
+                Task { if await model.delete(task.id) == .needsGuardian { router.mainSheet = .guardian } }
             }
         }
     }
 }
 
 /// One place that maps a sheet to its view, shared by the main and lock windows.
-struct SheetContent: View {
+public struct SheetContent: View {
     let sheet: Sheet
     let dismiss: () -> Void
     let present: (Sheet) -> Void
 
-    var body: some View {
+    public init(sheet: Sheet, dismiss: @escaping () -> Void, present: @escaping (Sheet) -> Void) {
+        self.sheet = sheet
+        self.dismiss = dismiss
+        self.present = present
+    }
+
+    public var body: some View {
         switch sheet {
         case .newTask: TaskEditorView(editing: nil, dismiss: dismiss, askGuardian: { present(.guardian) })
         case let .edit(id): TaskEditorView(editing: id, dismiss: dismiss, askGuardian: { present(.guardian) })
@@ -609,19 +617,27 @@ struct SheetContent: View {
         case let .extend(id): ExtensionView(taskID: id, dismiss: dismiss)
         case .rewards: RewardsView(dismiss: dismiss, askGuardian: { present(.guardian) },
                                     giveCredits: { present(.guardianCredits) })
+        case let .details(id):
+            VStack(spacing: 0) {
+                AssignmentDetailView(taskID: id)
+                Divider()
+                HStack { Spacer(); Button("Done", action: dismiss).keyboardShortcut(.defaultAction) }.padding(12)
+            }
+            .frame(width: 560, height: 620)
         }
     }
 }
 
 struct LogView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
+    @State private var log = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Activity Log").font(.title2.bold())
             ScrollView {
-                Text(model.store.recentLog().joined(separator: "\n"))
+                Text(log)
                     .font(.system(size: 11, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -636,6 +652,7 @@ struct LogView: View {
         }
         .padding(20)
         .frame(width: 640, height: 440)
+        .task { log = await model.readLog() }
     }
 }
 

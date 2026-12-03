@@ -1,10 +1,11 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 import UniformTypeIdentifiers
 
 /// Everything that makes Tax Collector easier on you lives behind the guardian code.
 struct GuardianView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
     /// Opened for one task (`taxcollector://task/<id>/guardian`): it's shown first, once the code is right.
     var taskID: UUID?
@@ -25,6 +26,8 @@ struct GuardianView: View {
                 gate
             }
         }
+        // The guardian's token goes when the panel closes, so the code is needed again next time.
+        .onDisappear { model.endGuardianSession() }
     }
 
     private var gate: some View {
@@ -62,20 +65,23 @@ struct GuardianView: View {
     }
 
     private func check() {
-        switch model.checkGuardian(code) {
-        case .ok:
-            unlocked = true
-        case .wrong:
-            message = "Wrong code."
-        case let .coolingDown(until):
-            message = "Too many wrong codes. Try again at \(Fmt.time.string(from: until))."
-        }
+        let typed = code
         code = ""
+        Task {
+            switch await model.checkGuardian(typed) {
+            case .ok:
+                unlocked = true
+            case .wrong:
+                message = "Wrong code."
+            case let .coolingDown(until):
+                message = "Too many wrong codes. Try again at \(Fmt.time.string(from: until))."
+            }
+        }
     }
 }
 
 private struct GuardianPanel: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
     let taskID: UUID?
 
@@ -131,7 +137,7 @@ private struct GuardianPanel: View {
                 HStack {
                     Text("Locked by \(parentLock.by)" + (parentLock.until.map { " until \(Fmt.dateTime.string(from: $0))" } ?? ""))
                     Spacer()
-                    Button("Lift") { model.backToNormal(by: AppModel.guardianName) }
+                    Button("Lift") { model.backToNormal() }
                 }
             }
             if let until = model.lock.overrideUntil {
@@ -183,7 +189,7 @@ private struct GuardianPanel: View {
                     Button("Save Deadline") {
                         var edited = task
                         edited.dueDate = editingDue[task.id] ?? task.dueDate
-                        _ = model.saveEdit(edited, guardianApproved: true)
+                        Task { _ = await model.saveEdit(edited, guardianApproved: true) }
                         editingDue[task.id] = nil
                     }
                     .disabled(editingDue[task.id] == nil)
@@ -194,7 +200,7 @@ private struct GuardianPanel: View {
                     Button("Approve Proof") { model.approveLatestProof(task.id) }
                 }
                 Button("Excuse") { model.excuse(task.id) }
-                Button("Delete", role: .destructive) { _ = model.delete(task.id, guardianApproved: true) }
+                Button("Delete", role: .destructive) { Task { _ = await model.delete(task.id, guardianApproved: true) } }
             }
             .controlSize(.small)
         }
@@ -207,7 +213,7 @@ private struct GuardianPanel: View {
                 HStack {
                     Text("Blackbaud import is on")
                     Spacer()
-                    Button("Turn Off") { _ = model.stopFeed(guardianApproved: true) }
+                    Button("Turn Off") { Task { _ = await model.stopFeed(guardianApproved: true) } }
                 }
             }
             Toggle("Allow asking Claude for up to \(ExtensionPolicy.maxHours) more hours",
@@ -297,7 +303,7 @@ private struct GuardianCreditsPanel: View {
 }
 
 private struct RewardsGuardianSection: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
 
     @State private var amount = 1.0
     @State private var note = ""
@@ -390,7 +396,7 @@ private struct RewardsGuardianSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Take Off Now") { model.removeWatch(item.id, guardianApproved: true) }
+                    Button("Take Off Now") { Task { _ = await model.removeWatch(item.id, guardianApproved: true) } }
                         .controlSize(.small)
                 }
             }

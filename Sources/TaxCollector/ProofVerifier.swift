@@ -1,5 +1,7 @@
 import Foundation
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// Asks the local Claude Code CLI to judge a proof submission.
 enum ProofVerifier {

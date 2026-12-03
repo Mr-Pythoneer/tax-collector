@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import TaxCore
+import TaxCollectorKit
 import UniformTypeIdentifiers
 
 nonisolated(unsafe) var failures = 0
@@ -2231,7 +2232,165 @@ struct RewardsRules {
     }
 }
 
+
+/// The command layer Ledger talks to: what crosses the wire, and who may do what.
+struct ServiceChecks {
+    let id = UUID()
+    let app = AppRef(id: "com.example.game", name: "Game")
+    var sampleTask: TaxTask { TaxTask(title: "Essay", dueDate: t0, createdAt: t0) }
+
+    /// One of every command (both ways for the ones a guardian code can unlock).
+    var everyCommand: [TCCommand] {
+        let attachment = AssignmentDetails.Attachment(title: "Sheet", fileName: "sheet.pdf", url: URL(string: "https://example.com/a.pdf")!)
+        return [
+            .addTask(title: "Essay", details: "", due: t0),
+            .addRecurring(title: "Quiz", details: "", unit: .weeks, interval: 1, weekdays: [2], minuteOfDay: 600, startDate: nil),
+            .stopRepeating(seriesID: id), .saveEdit(sampleTask, guardian: false), .saveEdit(sampleTask, guardian: true),
+            .delete(id, guardian: false), .delete(id, guardian: true), .submitProof(taskID: id, note: "done", files: ["/tmp/a.png"]),
+            .recheck(taskID: id, submissionID: id), .cancelCheck(taskID: id, submissionID: id),
+            .requestExtension(taskID: id, hours: 3, reason: "sick"), .setChecklistItem(taskID: id, item: id, done: true),
+            .confirmLastCheck(id), .markInSchool(id), .saveAuditorToken("t"), .refreshAuditorStatus, .askForAccessibility,
+            .checkFeed("https://example.com/feed.ics"), .startFeed(URL(string: "https://example.com/feed.ics")!),
+            .stopFeed(guardian: false), .stopFeed(guardian: true), .setAllDayDue(minutes: -120), .syncFeed,
+            .blackbaudSignIn, .blackbaudSignOut, .loadDetails(id, force: true), .openAttachment(attachment, taskID: id),
+            .open(URL(string: "https://example.com")!), .turnOnTeams, .syncTeams, .stopTeams(guardian: false),
+            .stopTeams(guardian: true), .teamsSignIn, .teamsSignOut, .finishSetup, .showLockWindow,
+            .setupGuardian(code: "123456"), .readLog, .checkGuardian("123456"), .endGuardianSession(token: "x"),
+            .unlock(hours: 1), .endUnlock, .backToNormal, .excuse(id), .approveLatestProof(id), .setPenalty(minutes: 10),
+            .setExtensionsEnabled(true), .allowApp(bundleID: "a"), .disallowApp(bundleID: "a"), .blockApp(app),
+            .unblockApp("a"), .changeGuardianCode("654321"), .resetClockGuard, .uninstall,
+            .buyTime(credits: 1), .buyTimeAndSignIn(credits: 1), .signIn, .signOut, .addSite("youtube.com"),
+            .addApp(id: "a", name: "A"), .removeWatch(id, guardian: false), .removeWatch(id, guardian: true),
+            .keepWatching(id), .askPass(itemID: id, taskID: id, reason: "research"),
+            .addWish(name: "Lego", realPrice: "$20", note: ""), .priceWish(id), .buyWish(id), .deleteWish(id),
+            .submitGrade(file: "/tmp/g.png", note: ""), .setWishPrice(id, credits: 3), .settleWish(id, given: true),
+            .adjustCredits(2, note: "chores"), .setDollarsPerCredit(5), .setEarnRate(1.5),
+            .addTodo("Clean room", under: nil), .setTodoDone(id, true), .renameTodo(id, "x"), .removeTodo(id), .clearDoneTodos,
+            .parentSetUp(server: "https://p.example", setupCode: "ABC"), .parentUnlink, .parentRemoveDevice("d"),
+            .parentStartPairing, .parentCancelPairing, .parentApprovePairing(guardianCode: "123456"),
+        ]
+    }
+
+    static func name(_ c: TCCommand) -> String { String(String(describing: c).prefix { $0 != "(" }) }
+
+    func guardianOnlyListIsTheAgreedOne() {
+        let guarded = Set(everyCommand.filter { $0.access == .guardian }.map(Self.name))
+        expect(guarded == ["saveEdit", "delete", "stopFeed", "stopTeams", "removeWatch", "unlock", "endUnlock",
+                           "backToNormal", "excuse", "approveLatestProof", "setPenalty", "setExtensionsEnabled",
+                           "allowApp", "disallowApp", "blockApp", "unblockApp", "changeGuardianCode", "resetClockGuard",
+                           "uninstall", "setWishPrice", "settleWish", "adjustCredits", "setDollarsPerCredit", "setEarnRate",
+                           "parentSetUp", "parentUnlink", "parentRemoveDevice", "parentStartPairing"])
+        // Without the guardian flag, the everyday edits are anyone's (the lock-in rule still applies in the process).
+        for c in everyCommand {
+            switch c {
+            case let .saveEdit(_, g), let .delete(_, g), let .stopFeed(g), let .stopTeams(g), let .removeWatch(_, g):
+                expect(c.access == (g ? .guardian : .anyone))
+            default: break
+            }
+        }
+        expect(TCCommand.setupGuardian(code: "123456").access == .firstSetup)
+    }
+
+    func privilegedCommandsNeedALiveToken() {
+        var tokens = GuardianTokens()
+        let live = tokens.issue(now: t0)
+        var expiredTokens = GuardianTokens()
+        let old = expiredTokens.issue(now: t0.addingTimeInterval(-GuardianTokens.lifetime - 1))
+        for c in everyCommand where c.access == .guardian {
+            // No token, a wrong one, an expired one: refused.
+            for token in [nil, "not-a-token", old] as [String?] {
+                let liveNow = tokens.isLive(token, now: t0) || expiredTokens.isLive(token, now: t0)
+                expect(!liveNow)
+                expect(!TCAccess.allows(c, tokenIsLive: liveNow, hasGuardian: true, needsParentForGuardianSetup: false))
+            }
+            // A live one: done.
+            expect(TCAccess.allows(c, tokenIsLive: tokens.isLive(live, now: t0), hasGuardian: true,
+                                   needsParentForGuardianSetup: false))
+        }
+        // Everything else needs no token.
+        for c in everyCommand where c.access == .anyone {
+            expect(TCAccess.allows(c, tokenIsLive: false, hasGuardian: true, needsParentForGuardianSetup: false))
+        }
+    }
+
+    func firstSetupOnlyWithoutAGuardian() {
+        let setup = TCCommand.setupGuardian(code: "123456")
+        expect(TCAccess.allows(setup, tokenIsLive: false, hasGuardian: false, needsParentForGuardianSetup: false))
+        expect(!TCAccess.allows(setup, tokenIsLive: false, hasGuardian: true, needsParentForGuardianSetup: false))
+        expect(!TCAccess.allows(setup, tokenIsLive: true, hasGuardian: true, needsParentForGuardianSetup: false))
+        expect(!TCAccess.allows(setup, tokenIsLive: false, hasGuardian: false, needsParentForGuardianSetup: true))
+    }
+
+    func tokensExpireAndCanBeDropped() {
+        var tokens = GuardianTokens()
+        let a = tokens.issue(now: t0)
+        let b = tokens.issue(now: t0)
+        expect(a != b && a.count == 64)
+        expect(tokens.isLive(a, now: t0.addingTimeInterval(GuardianTokens.lifetime - 1)))
+        expect(!tokens.isLive(a, now: t0.addingTimeInterval(GuardianTokens.lifetime)))
+        expect(!tokens.isLive(nil, now: t0) && !tokens.isLive("", now: t0))
+        tokens.revoke(a)
+        expect(!tokens.isLive(a, now: t0) && tokens.isLive(b, now: t0))
+        tokens.revokeAll()
+        expect(!tokens.isLive(b, now: t0))
+        // A fresh set (the process restarted) knows none of them.
+        expect(!GuardianTokens().isLive(b, now: t0))
+    }
+
+    func everythingCrossesTheWire() {
+        for c in everyCommand {
+            expect(TCCodec.decode(TCCommand.self, from: TCCodec.encode(c)) == c)
+        }
+        var state = TCState()
+        state.tasks = [sampleTask, TaxTask(title: "Lab", dueDate: t0, createdAt: t0, source: .teams(id: "t1"))]
+        state.todos = [TodoItem(title: "Clean room", createdAt: t0)]
+        state.checking = [id]
+        state.now = t0
+        state.lock = LockPolicy.state(tasks: [task(due: -60)], overrideUntil: nil, now: t0)
+        state.details = [id: .failed("Signed out", signedOut: true)]
+        state.setupNeed = .runInBackground
+        state.feedLink = URL(string: "https://school.example/podium/feed/iCal.aspx")
+        state.parent = ParentLinkInfo(isConfigured: true, serverURL: "https://p.example",
+                                      devices: [.init(id: "d", name: "Mum's phone", pairedAt: 1)],
+                                      status: .offline("No network"), pairing: .confirm(name: "Mum", code: "123 456"))
+        expect(TCCodec.decode(TCState.self, from: TCCodec.encode(state)) == state)
+        expect(state.lock.isLocked && TCCodec.decode(TCState.self, from: TCCodec.encode(state))?.lock.isLocked == true)
+        for reply in [TCReply.ok, .refused("no"), .edit(.needsGuardian), .message(nil), .message("x"), .id(id), .id(nil),
+                      .guardian(.coolingDown(until: t0), token: nil), .guardian(.ok, token: "abc"),
+                      .feed(.bad("bad link")), .removal(.scheduled(at: t0)), .removal(nil), .text("log")] {
+            let response = TCResponse(reply: reply, state: state)
+            expect(TCCodec.decode(TCResponse.self, from: TCCodec.encode(response)) == response)
+        }
+        // Rubbish never decodes into a command.
+        expect(TCCodec.decode(TCCommand.self, from: Data("unlock".utf8)) == nil)
+    }
+
+    func stateCarriesNoSecrets() {
+        // The state type has no field for the guardian record, Claude's token or a phone's keys.
+        let names = Set(Mirror(reflecting: TCState()).children.compactMap(\.label))
+        for secret in ["guardian", "guardianRecord", "claudeToken", "token", "feedURL", "blackbaudURL", "linkFile"] {
+            expect(!names.contains(secret))
+        }
+        let device = Set(Mirror(reflecting: ParentLinkInfo.Device(id: "d", name: "n", pairedAt: 0)).children.compactMap(\.label))
+        expect(device == ["id", "name", "pairedAt"])
+    }
+
+    func ledgerIsNeverClosed() {
+        let ledger = Allowlist.ledgerBundleID
+        expect(Allowlist.isAllowed(bundleID: ledger, extra: [], selfID: "io.github.mrpythoneer.taxcollector"))
+        expect(!Allowlist.shouldClose(bundleID: ledger, locked: true, strength: .all, extra: [],
+                                      blocked: [ledger], selfID: "io.github.mrpythoneer.taxcollector"))
+    }
+}
+
 let checks: [(String, () -> Void)] = [
+    ("ServiceChecks.guardianOnlyListIsTheAgreedOne", { ServiceChecks().guardianOnlyListIsTheAgreedOne() }),
+    ("ServiceChecks.privilegedCommandsNeedALiveToken", { ServiceChecks().privilegedCommandsNeedALiveToken() }),
+    ("ServiceChecks.firstSetupOnlyWithoutAGuardian", { ServiceChecks().firstSetupOnlyWithoutAGuardian() }),
+    ("ServiceChecks.tokensExpireAndCanBeDropped", { ServiceChecks().tokensExpireAndCanBeDropped() }),
+    ("ServiceChecks.everythingCrossesTheWire", { ServiceChecks().everythingCrossesTheWire() }),
+    ("ServiceChecks.stateCarriesNoSecrets", { ServiceChecks().stateCarriesNoSecrets() }),
+    ("ServiceChecks.ledgerIsNeverClosed", { ServiceChecks().ledgerIsNeverClosed() }),
     ("GradeRules.creditsByMarkAndKind", { GradeRules().creditsByMarkAndKind() }),
     ("GradeRules.samePictureIsRecognised", { GradeRules().samePictureIsRecognised() }),
     ("GradeRules.readingClaudesAnswer", { GradeRules().readingClaudesAnswer() }),

@@ -1,5 +1,7 @@
 import Foundation
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// Testing aid, only with `TAXCOLLECTOR_BLACKBAUD_PROBE=1`: writes a read-only report of what Blackbaud's
 /// endpoints return for the signed-in account, so the parsing can be checked against the real thing.

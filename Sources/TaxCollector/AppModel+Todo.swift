@@ -1,5 +1,7 @@
 import Foundation
 import TaxCore
+import TaxCollectorKit
+import TaxCollectorUI
 
 /// The to-do list. Nothing here touches deadlines, locks or credits.
 extension AppModel {

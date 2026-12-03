@@ -1,6 +1,6 @@
 import Foundation
 
-public struct LockState: Equatable, Sendable {
+public struct LockState: Codable, Equatable, Sendable {
     public var overdue: [TaxTask]
     /// Tasks paid late whose penalty is still running.
     public var penalties: [TaxTask]

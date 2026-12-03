@@ -1,9 +1,10 @@
 import SwiftUI
 import TaxCore
+import TaxCollectorKit
 
 /// Connects a Blackbaud (myschoolapp) calendar feed. Turning it on never needs the guardian; turning it off can.
 struct BlackbaudView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(TCClient.self) private var model
     let dismiss: () -> Void
     let askGuardian: () -> Void
 
@@ -142,7 +143,7 @@ struct BlackbaudView: View {
                 if model.feedSyncing { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Turn Off Import") {
-                    blocked = model.stopFeed() == .needsGuardian
+                    Task { blocked = await model.stopFeed() == .needsGuardian }
                 }
             }
             if blocked {
