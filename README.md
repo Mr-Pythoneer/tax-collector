@@ -270,6 +270,13 @@ the LaunchAgent) and never touches Tax Collector's files.
   cooldown. Closing the guardian panel drops the token.
 - **Only Ledger connects:** the service accepts only an app signed as `io.github.mrpythoneer.ledger` by its
   developer. Ledger counts as Tax Collector: it's never closed, blocked or watched.
+- **Hidden when Ledger is installed.** The copy launchd starts then has no window, details windows or menu bar
+  icon of its own; it still shows in Activity Monitor (Force Quit restarts it in about 2 seconds). Its
+  `taxcollector://` links, notification clicks, a refused quit and opening the app by hand all open Ledger
+  (`ledger://tc/assignments`, `/todo`, `/new`, `/task/<id>`, `/task/<id>/proof|extend|guardian`). The lock window,
+  the checkpoint, the Blackbaud and Teams sign-in windows, banners and notifications stay. Without Ledger, or when
+  opened by hand before setup (first-time setup happens in Tax Collector's own window), everything is as before,
+  menu bar included. The menu bar's countdown of free time and its menu go with the icon; Rewards shows both.
 - **Testing.** A dry-run test copy installed with `TAXCOLLECTOR_LABEL` and `TAXCOLLECTOR_XPC_ANY_CLIENT=1` accepts
   any app, so `swift run tc-probe <label>.agent <code>` can check it end to end (the guardian rules, adding and
   deleting, reconnecting after a force-quit with `--watch-restart`).
