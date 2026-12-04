@@ -55,6 +55,8 @@ public struct TCState: Codable, Equatable, Sendable {
     public var accessibilityTrusted = false
     /// Where the Claude command-line tool was found, if it was.
     public var claudePath: String?
+    /// The background process, so a host can let it come to the front (`TCCommand.surfacesUI`).
+    public var processID: Int32 = 0
     public var parent = ParentLinkInfo()
 
     public init() {}

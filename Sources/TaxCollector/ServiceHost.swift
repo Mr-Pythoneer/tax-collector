@@ -105,6 +105,7 @@ final class ServiceHost {
         s.selfBundleID = model.selfBundleID
         s.accessibilityTrusted = Checkpoint.isAccessibilityTrusted
         s.claudePath = ProofVerifier.claudePath(model.settings)
+        s.processID = ProcessInfo.processInfo.processIdentifier
         s.parent = ParentLinkInfo(
             isConfigured: link.isConfigured, serverURL: link.serverURL,
             devices: link.devices.map { .init(id: $0.id, name: $0.name, pairedAt: $0.pairedAt) },

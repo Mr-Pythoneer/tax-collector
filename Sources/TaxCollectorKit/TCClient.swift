@@ -54,6 +54,9 @@ public final class TCClient {
     public private(set) var selfBundleID: String?
     public private(set) var accessibilityTrusted = false
     public private(set) var claudePath: String?
+    /// The background process's ID (0 until the first state arrives). A test copy has the same bundle ID as the
+    /// real one, so this is the way to name the right process.
+    public private(set) var processID: Int32 = 0
     /// The parent link, with its commands.
     public let link: ParentLinkMirror
 
@@ -78,6 +81,10 @@ public final class TCClient {
     @ObservationIgnored public var onOpenDetails: (UUID) -> Void = { _ in }
     /// A command's reply said something went wrong that no screen asked about.
     @ObservationIgnored public var onProblem: (String) -> Void = { _ in }
+    /// Called just before a command whose handling brings a window to the front (`TCCommand.surfacesUI`), so the
+    /// host can let Tax Collector come forward, e.g. `NSApp.yieldActivation(to: NSRunningApplication(processIdentifier:
+    /// client.processID))`.
+    @ObservationIgnored public var willSurfaceUI: () -> Void = {}
 
     @ObservationIgnored private let transport: TCTransport
     @ObservationIgnored private var token: String?
@@ -135,6 +142,7 @@ public final class TCClient {
         if selfBundleID != s.selfBundleID { selfBundleID = s.selfBundleID }
         if accessibilityTrusted != s.accessibilityTrusted { accessibilityTrusted = s.accessibilityTrusted }
         if claudePath != s.claudePath { claudePath = s.claudePath }
+        if processID != s.processID { processID = s.processID }
         link.apply(s.parent)
     }
 
@@ -144,6 +152,7 @@ public final class TCClient {
     @discardableResult
     public func run(_ command: TCCommand) async -> TCReply? {
         let needsToken = command.access == .guardian
+        if command.surfacesUI { willSurfaceUI() }
         guard let response = await transport.send(command, token: needsToken ? token : nil) else {
             onProblem("Tax Collector isn't running.")
             return nil

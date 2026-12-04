@@ -2375,6 +2375,15 @@ struct ServiceChecks {
         expect(device == ["id", "name", "pairedAt"])
     }
 
+    func whatBringsAWindowForward() {
+        let surfacing = Set(everyCommand.filter(\.surfacesUI).map(Self.name))
+        expect(surfacing == ["blackbaudSignIn", "teamsSignIn", "turnOnTeams", "showLockWindow", "open", "openAttachment",
+                             "askForAccessibility"])
+        var state = TCState()
+        state.processID = 4242
+        expect(TCCodec.decode(TCState.self, from: TCCodec.encode(state))?.processID == 4242)
+    }
+
     func ledgerIsNeverClosed() {
         let ledger = Allowlist.ledgerBundleID
         expect(Allowlist.isAllowed(bundleID: ledger, extra: [], selfID: "io.github.mrpythoneer.taxcollector"))
@@ -2391,6 +2400,7 @@ let checks: [(String, () -> Void)] = [
     ("ServiceChecks.everythingCrossesTheWire", { ServiceChecks().everythingCrossesTheWire() }),
     ("ServiceChecks.stateCarriesNoSecrets", { ServiceChecks().stateCarriesNoSecrets() }),
     ("ServiceChecks.ledgerIsNeverClosed", { ServiceChecks().ledgerIsNeverClosed() }),
+    ("ServiceChecks.whatBringsAWindowForward", { ServiceChecks().whatBringsAWindowForward() }),
     ("GradeRules.creditsByMarkAndKind", { GradeRules().creditsByMarkAndKind() }),
     ("GradeRules.samePictureIsRecognised", { GradeRules().samePictureIsRecognised() }),
     ("GradeRules.readingClaudesAnswer", { GradeRules().readingClaudesAnswer() }),

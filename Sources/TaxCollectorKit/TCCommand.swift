@@ -111,6 +111,19 @@ public enum TCCommand: Codable, Equatable, Sendable {
     /// Carries the guardian code itself, which the process checks (with its cooldown).
     case parentApprovePairing(guardianCode: String)
 
+    /// Whether the background process brings something to the front for it: a sign-in window, the lock window,
+    /// a browser or a teacher's file, or macOS's Accessibility prompt. A host app that's in front has to let
+    /// Tax Collector come forward first (`TCClient.willSurfaceUI`); since macOS 14 an app in the background
+    /// can't take the front by itself, so it would land behind the host.
+    public var surfacesUI: Bool {
+        switch self {
+        case .blackbaudSignIn, .teamsSignIn, .turnOnTeams, .showLockWindow, .open, .openAttachment, .askForAccessibility:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Who may send it.
     public var access: TCAccess {
         switch self {

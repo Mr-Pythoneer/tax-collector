@@ -711,6 +711,9 @@ final class AppModel {
     /// Opens a file or web link. During a lock, apps that aren't allowed get closed, so anything that would
     /// open in one (Preview, another browser) opens in Arc instead. Office files open in Office, which is allowed.
     func open(_ url: URL) {
+        // Come forward first (Ledger lets us, see TCCommand.surfacesUI): since macOS 14 an app opened by one in the
+        // background can land behind the app in front.
+        NSApp.activate()
         let workspace = NSWorkspace.shared
         if lock.isLocked,
            let app = workspace.urlForApplication(toOpen: url),
